@@ -8,8 +8,17 @@ defmodule Localize.Ecto.CollationTest do
   describe "collation_for/2" do
     test "matches a locale with its own collation exactly" do
       assert Collation.collation_for("en-GB") == {:ok, "en-GB-x-icu"}
-      assert Collation.collation_for("pt-BR") == {:ok, "pt-BR-x-icu"}
       assert Collation.collation_for("fr-CA") == {:ok, "fr-CA-x-icu"}
+    end
+
+    test "resolves pt and pt-BR to one Portuguese collation" do
+      # pt and pt-BR are equally close to pt-BR, and are the same ICU
+      # tailoring. Localize 1.10 and 1.11 choose pt-BR for both;
+      # localize 1.12 takes the first listed, pt, as it does for every
+      # other language (de-DE resolves to de).
+      {:ok, collation} = Collation.collation_for("pt-BR")
+      assert collation in ["pt-x-icu", "pt-BR-x-icu"]
+      assert Collation.collation_for("pt") == {:ok, collation}
     end
 
     test "matches a regional locale to its base language collation" do

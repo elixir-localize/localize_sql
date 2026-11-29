@@ -4,11 +4,9 @@ Keeping `localize_sql` in step with the ICU a PostgreSQL server links, the Postg
 
 ## Open
 
-* [ ] **Follow first-listed tie-breaking in `collation_test.exs`** — on localize main (not 1.11.0, which still gives `pt-BR`), `best_match/3` takes the first of equally close locales, so `collation_for("pt-BR")` is `pt-x-icu` (the same ICU tailoring as `pt-BR`, and the bundled and runtime lists are byte-sorted, `pt` first); update the test's expectation. Found against localize main, 2026-11-29.
-
 * [ ] **Take locales apart as tags, never as text (rule 13)** — four sites split or build a locale string: `Localize.Ecto.Collation`'s `match_collation/2` splits `canonical_locale_id` to find the base locale and `cached_collation/1` keys its `:persistent_term` cache by that string (`lib/localize/ecto/collation.ex`); `Localize.Ecto.TextSearch.config_for/2` splits it for the language (`lib/localize/ecto/text_search.ex`); and the migration's `merge_tailoring/2` splits it and rebuilds a locale as `base <> "-u-" <> merged` (`lib/localize/ecto/migration.ex`). Read the subtags from the validated tag (`Localize.LanguageTag.requested_subtags/1` keeps a requested `und`), change keywords through `Localize.LanguageTag`'s functions, and key the cache by the tag's ids. Found by the localize session, 2026-11-29.
 
-* [ ] **Check the generated migrations on localize 1.12** — localize 1.12 leaves a `-u-` value `true` out of `canonical_locale_id`, as TR35 asks, so the default ICU locale of `create_collation/2` becomes `'en-u-kn'` where it was `'en-u-kn-true'` (`test/localize/ecto/migration_test.exs` lines 40, 46 and 49 expect the old text). The collation names do not change: they come from `Localize.LanguageTag.U.encode/1`, which still gives `{"kn", "true"}`. Both forms mean the same to ICU. Found by the localize session, 2026-11-29.
+* [ ] **Check the generated migrations on localize 1.12** — localize 1.12 leaves a `-u-` value `true` out of `canonical_locale_id`, as TR35 asks, so the default ICU locale of `create_collation/2` becomes `'en-u-kn'` where it was `'en-u-kn-true'` (`test/localize/ecto/migration_test.exs` lines 40, 46 and 49 expect the old text). The collation names do not change: they come from `Localize.LanguageTag.U.encode/1`, which still gives `{"kn", "true"}`. Both forms mean the same to ICU. Found by the localize session, 2026-11-29. On 1.12 `pt` and `pt-BR` also resolve to `pt-x-icu` where 1.10 and 1.11 give `pt-BR-x-icu` (the same tailoring, but an index built with the old name no longer serves `ORDER BY`): say so in the CHANGELOG of the release that requires 1.12, and pin the test to `pt-x-icu` then.
 
 * [ ] **Teach `Localize.Ecto.Audit` about inventory drift** — report collation locales the server offers that the bundled list lacks (a missed opportunity) and any the list has that the server lacks (a latent runtime error).
 
@@ -19,6 +17,8 @@ Keeping `localize_sql` in step with the ICU a PostgreSQL server links, the Postg
 * [ ] **Derive the Unicode version from Localize instead of a hand-maintained map** — Blocked on Localize exposing `unicode_version/0`, readable from the `[UCA version = ...]` line in `FractionalUCA.txt` at collation-table build time. Deletes `@cldr_unicode_versions` entirely.
 
 ## Done
+
+* [x] **Follow first-listed tie-breaking in `collation_test.exs`** — the test asserts `pt` and `pt-BR` resolve to one Portuguese collation, `pt-x-icu` on localize main and `pt-BR-x-icu` on 1.10 and 1.11. 2026-11-30.
 
 * [x] **Resolve to the root collation when no locale is close enough** — `match_collation/2` passes a distance of 49 to `best_match/3`, the same on localize 1.10 and 1.11, so another language or script gives `und-x-icu`. 2026-11-30, unreleased (2.1.0).
 
