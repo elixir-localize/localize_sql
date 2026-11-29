@@ -187,7 +187,7 @@ WHERE collprovider = 'i'
 ORDER BY collname;
 ```
 
-If your server's set differs materially from the snapshot, pass your own list with the `:available` option of [Localize.Ecto.Collation.collation_for/2](https://hexdocs.pm/localize_sql/Localize.Ecto.Collation.html#collation_for/2).
+To resolve against your server's own set instead, add [Localize.Ecto.Collation.Inventory](https://hexdocs.pm/localize_sql/Localize.Ecto.Collation.Inventory.html) to your application's supervision tree after the repo, as `{Localize.Ecto.Collation.Inventory, repo: MyApp.Repo}`. It reads `pg_collation` once as it starts, and resolution uses the bundled snapshot until it has loaded. To match against a list of your own, pass it with the `:available` option of [Localize.Ecto.Collation.collation_for/2](https://hexdocs.pm/localize_sql/Localize.Ecto.Collation.html#collation_for/2).
 
 ## Performance considerations
 

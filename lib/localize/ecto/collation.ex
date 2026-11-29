@@ -12,8 +12,10 @@ defmodule Localize.Ecto.Collation do
   matching collation using the [CLDR Language Matching](https://www.unicode.org/reports/tr35/tr35.html#LanguageMatching)
   algorithm implemented by `Localize.LanguageTag.best_match/3`. The
   requested locale is matched against the set of collation locales
-  PostgreSQL derives from ICU, bundled with this library, and the root
-  collation `und-x-icu` is the fallback of last resort.
+  PostgreSQL derives from ICU, and the root collation `und-x-icu` is the
+  fallback of last resort. That set is read from the server when the
+  application runs a `Localize.Ecto.Collation.Inventory`, and is
+  otherwise the snapshot bundled with this library.
 
   Because CLDR collation tailorings are defined per language (and
   script) rather than per territory, a match to a broader locale — for
@@ -31,6 +33,7 @@ defmodule Localize.Ecto.Collation do
 
   """
 
+  alias Localize.Ecto.Collation.Inventory
   alias Localize.LanguageTag
 
   @external_resource Path.join(__DIR__, "../../../priv/localize_sql/pg_icu_collations.txt")
@@ -64,9 +67,14 @@ defmodule Localize.Ecto.Collation do
   ### Options
 
   * `:available` is a list of BCP 47 locale strings (without the
-    `-x-icu` suffix) to match against. The default is the list bundled
-    with this library, generated from PostgreSQL's `pg_collation`
-    catalog.
+    `-x-icu` suffix) to match against. When given, it is used in place
+    of any inventory.
+
+  * `:repo` is a repo whose loaded `Localize.Ecto.Collation.Inventory`
+    is matched against. Without it, the locales every loaded repo
+    offers are matched against. When no inventory is loaded for the
+    repo, or none is running, the list bundled with this library is
+    used, generated from PostgreSQL's `pg_collation` catalog.
 
   ### Returns
 
@@ -93,7 +101,7 @@ defmodule Localize.Ecto.Collation do
     with {:ok, language_tag} <- Localize.validate_locale(locale) do
       case Keyword.fetch(options, :available) do
         {:ok, available} -> {:ok, match_collation(language_tag, available)}
-        :error -> {:ok, cached_collation(language_tag)}
+        :error -> {:ok, cached_collation(language_tag, inventory(options))}
       end
     end
   end
@@ -207,17 +215,28 @@ defmodule Localize.Ecto.Collation do
     @known_collations
   end
 
+  # The loaded inventory for the :repo option, or the default one, else
+  # the bundled list. Each comes with the generation its resolutions are
+  # cached under: an inventory loaded again gets a new one.
+  defp inventory(options) do
+    repo = Keyword.get(options, :repo, :default)
+    Inventory.lookup(repo) || {:bundled, @known_collations}
+  end
+
   # Matching against the full collation locale list takes a few
   # milliseconds, which is significant on the query-build path, so
-  # resolutions against the default list are cached. The set of distinct
-  # locales an application resolves is bounded, and entries are written
-  # once, which suits :persistent_term.
-  defp cached_collation(%LanguageTag{canonical_locale_id: canonical_locale_id} = language_tag) do
-    key = {__MODULE__, canonical_locale_id}
+  # resolutions against an inventory or the bundled list are cached. The
+  # set of distinct locales an application resolves is bounded, and
+  # entries are written once, which suits :persistent_term.
+  defp cached_collation(
+         %LanguageTag{canonical_locale_id: canonical_locale_id} = language_tag,
+         {generation, available}
+       ) do
+    key = {__MODULE__, generation, canonical_locale_id}
 
     case :persistent_term.get(key, nil) do
       nil ->
-        collation = match_collation(language_tag, @known_collations)
+        collation = match_collation(language_tag, available)
         :persistent_term.put(key, collation)
         collation
 

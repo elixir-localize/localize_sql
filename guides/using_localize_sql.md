@@ -129,16 +129,21 @@ Query-time resolution carries the same `-u-` keywords, so a tailored collation c
 
 ## Matching against a different server
 
-The bundled snapshot of collation locales comes from PostgreSQL 17. If your server provides a different set, query it and pass the result with `:available`:
+The bundled snapshot of collation locales comes from PostgreSQL 17. Which ICU collations a server offers depends on the ICU library it links, so to resolve against your server's own set, add `Localize.Ecto.Collation.Inventory` to your application's supervision tree after the repo:
 
 ```elixir
-locales =
-  MyApp.Repo
-  |> Ecto.Adapters.SQL.query!("SELECT colllocale FROM pg_collation WHERE collprovider = 'i'")
-  |> Map.fetch!(:rows)
-  |> List.flatten()
+children = [
+  MyApp.Repo,
+  {Localize.Ecto.Collation.Inventory, repo: MyApp.Repo}
+]
+```
 
-Localize.Ecto.Collation.collation_for!("de-AT", available: locales)
+The inventory reads the server's `pg_collation` catalog once as it starts, and from then on `collation_for/2`, `collate/2` and the case functions resolve against it. Until it has loaded, or without it, the bundled snapshot is used. With several repos, pass `repos: [...]`; a resolution without the `:repo` option then uses the collations every repo offers.
+
+To match against a list of your own instead, pass it with `:available`:
+
+```elixir
+Localize.Ecto.Collation.collation_for!("de-AT", available: ["de", "de-AT", "und"])
 ```
 
 ## Indexes

@@ -104,6 +104,7 @@ defmodule LocalizeSql.MixProject do
           Localize.Ecto.SQLite3,
           Localize.Ecto.SQLite3.Extension,
           Localize.Ecto.Collation,
+          Localize.Ecto.Collation.Inventory,
           Localize.Ecto.TextSearch,
           Localize.Ecto.Migration,
           Localize.Ecto.Audit
