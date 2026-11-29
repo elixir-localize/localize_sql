@@ -70,7 +70,7 @@ iex> Localize.Ecto.Collation.collation_for!("und")
 "und-x-icu"
 ```
 
-Two things are worth noting about these results. First, a match to a broader locale — `de-DE` matching `de`, or `zh-TW` matching `zh-Hant` — selects an identical collator, because CLDR collation tailorings are defined per language and script, never per territory. Second, `und` (the undetermined locale) resolves to `und-x-icu`, the ICU root collation, which is also the fallback of last resort for locales with no meaningful match.
+Two things are worth noting about these results. First, a match to a broader locale — `de-DE` matching `de`, or `zh-TW` matching `zh-Hant` — selects an identical collator, because CLDR collation tailorings are defined per language and script, never per territory. Second, `und` (the undetermined locale) resolves to `und-x-icu`, the ICU root collation, which is also the fallback for a locale with no collation in its own language and script, such as `en-Shaw`: another language's ordering is never used in its place.
 
 Resolutions are cached, so the cost of matching is paid once per distinct locale.
 

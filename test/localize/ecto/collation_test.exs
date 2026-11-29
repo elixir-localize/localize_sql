@@ -67,19 +67,28 @@ defmodule Localize.Ecto.CollationTest do
       Localize.put_locale("en")
     end
 
-    test "matches within the language when a script has no collation" do
-      # There is no en-Shaw collation locale; matching stays within English.
-      assert {:ok, "en" <> _} = Collation.collation_for("en-Shaw")
+    test "resolves to the root collation when the script has no collation" do
+      # There is no en-Shaw collation locale, and a collation in another
+      # script is no match.
+      assert Collation.collation_for("en-Shaw") == {:ok, "und-x-icu"}
+      assert Collation.collation_for("und-Shaw") == {:ok, "und-x-icu"}
+    end
+
+    test "resolves to the root collation when the language has no collation" do
+      # Never the first locale listed (af), as best_match/3 falls back to.
+      assert Collation.collation_for("tlh") == {:ok, "und-x-icu"}
+      assert Collation.collation_for("tlh-u-co-phonebk") == {:ok, "und-u-co-phonebk-x-icu"}
     end
 
     test "matches against a caller-supplied available list" do
       assert Collation.collation_for("de-AT", available: ["de", "und"]) ==
                {:ok, "de-x-icu"}
 
-      # The CLDR algorithm selects the first non-und supported locale
-      # as the match of last resort.
+      # Another language's ordering is no match for Swedish.
       assert Collation.collation_for("sv", available: ["de", "und"]) ==
-               {:ok, "de-x-icu"}
+               {:ok, "und-x-icu"}
+
+      assert Collation.collation_for("sv", available: ["de"]) == {:ok, "und-x-icu"}
     end
 
     test "returns an error for an invalid locale" do

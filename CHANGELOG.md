@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 * `Localize.Ecto.Collation.Inventory` reads the ICU collations a PostgreSQL server offers, once as it starts under the host's supervision tree, and `collation_for/2` resolves against them. The new `:repo` option picks one repo's inventory.
 
+### Fixed
+
+* `Localize.Ecto.Collation.collation_for/2` resolves a locale with no collation in its own language and script to the root collation `und-x-icu`, never another language's: on localize 1.11, `en-Shaw` resolved to `af-x-icu`.
+
 ## [2.0.0] — 2026-11-26
 
 ### Breaking changes

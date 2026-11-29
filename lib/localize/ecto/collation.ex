@@ -12,8 +12,10 @@ defmodule Localize.Ecto.Collation do
   matching collation using the [CLDR Language Matching](https://www.unicode.org/reports/tr35/tr35.html#LanguageMatching)
   algorithm implemented by `Localize.LanguageTag.best_match/3`. The
   requested locale is matched against the set of collation locales
-  PostgreSQL derives from ICU, and the root collation `und-x-icu` is the
-  fallback of last resort. That set is read from the server when the
+  PostgreSQL derives from ICU. A collation locale in another language or
+  another script is no match, so a locale with no collation of its own
+  language and script resolves to the root collation `und-x-icu`
+  rather than to another language's ordering. That set is read from the server when the
   application runs a `Localize.Ecto.Collation.Inventory`, and is
   otherwise the snapshot bundled with this library.
 
@@ -49,6 +51,15 @@ defmodule Localize.Ecto.Collation do
   # All of them are carried into the resolved collation name so that
   # creation and query-time resolution stay symmetric.
   @collation_keywords ~w(co ka kb kc kf kn kr ks kv)
+
+  # The largest language-matching distance accepted as the same
+  # collation: just below CLDR's script distance of 50, as ICU's
+  # LocaleMatcher takes it, so a collation locale in another script or
+  # another language is no match and the root collation is used. Given
+  # explicitly, because without a distance best_match/3 falls back to
+  # the first locale listed (af), and because its default distance is
+  # 80 on localize 1.10, which admits any other language.
+  @match_distance 49
 
   @doc """
   Returns the PostgreSQL ICU collation name for the given locale.
@@ -260,7 +271,7 @@ defmodule Localize.Ecto.Collation do
       |> Enum.join("-")
 
     base =
-      case LanguageTag.best_match(base_id, available) do
+      case LanguageTag.best_match(base_id, available, @match_distance) do
         {:ok, locale, _distance} -> locale
         {:error, _} -> "und"
       end
