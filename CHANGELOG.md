@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [2.1.0] — Unreleased
 
+### Breaking changes
+
+* `Localize.Ecto.Audit.collation_drift/1`, `database_collation_drift/1`, `unicode_versions/1` and `timezone_audit/1` return `{:ok, value}` or `{:error, exception}` instead of raising when the repo is not running or a query fails. `report/1` holds each check's value or its error, and `:ok?` is false when a check could not run.
+
 ### Added
 
 * `Localize.Ecto.Collation.Inventory` reads the ICU collations a PostgreSQL server offers, once as it starts under the host's supervision tree, and `collation_for/2` resolves against them. The new `:repo` option picks one repo's inventory.

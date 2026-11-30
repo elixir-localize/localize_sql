@@ -128,14 +128,16 @@ defmodule Localize.Ecto.Audit do
         }
 
   @typedoc """
-  The combined result of every audit, as returned by `report/1`.
+  The combined result of every audit, as returned by `report/1`. Each
+  check's field holds its result, or `{:error, exception}` when the
+  check could not run.
   """
   @type report :: %{
-          collation_drift: [map()],
-          database_collation_drift: database_collation_drift(),
-          unicode_versions: unicode_versions(),
+          collation_drift: [map()] | {:error, Exception.t()},
+          database_collation_drift: database_collation_drift() | {:error, Exception.t()},
+          unicode_versions: unicode_versions() | {:error, Exception.t()},
           inventory_drift: inventory_drift() | {:error, Exception.t()},
-          timezone_audit: timezone_audit(),
+          timezone_audit: timezone_audit() | {:error, Exception.t()},
           ok?: boolean()
         }
 
@@ -148,28 +150,19 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * A list of maps with `:schema` and `:name` (the collation's schema and name), `:stored_version`, `:actual_version` and `:indexes` (the indexes depending on the collation, which need reindexing, each qualified with its schema and quoted as an SQL identifier, as in `public.products_name_de`). An empty list means no drift.
+  * `{:ok, drift}` where `drift` is a list of maps with `:schema` and `:name` (the collation's schema and name), `:stored_version`, `:actual_version` and `:indexes` (the indexes depending on the collation, which need reindexing, each qualified with its schema and quoted as an SQL identifier, as in `public.products_name_de`). An empty list means no drift, or
+
+  * `{:error, exception}` when the repo is not running or the collations cannot be read.
 
   ### Examples
 
       Localize.Ecto.Audit.collation_drift(MyApp.Repo)
-      #=> []
+      #=> {:ok, []}
 
   """
-  @spec collation_drift(module()) :: [map()]
+  @spec collation_drift(module()) :: {:ok, [map()]} | {:error, Exception.t()}
   def collation_drift(repo) do
-    case query_collation_drift(repo) do
-      {:ok, drift} -> drift
-      {:error, exception} -> raise exception
-    end
-  end
-
-  # collation_drift/1 as a tagged tuple, for Localize.Ecto.Collation.Inventory,
-  # which must not crash on a failed query.
-  @doc false
-  @spec query_collation_drift(module()) :: {:ok, [map()]} | {:error, Exception.t()}
-  def query_collation_drift(repo) do
-    with {:ok, %{rows: rows}} <- repo.query(@drifted_collations_sql, []) do
+    with {:ok, %{rows: rows}} <- query(repo, @drifted_collations_sql, []) do
       rows
       |> Enum.reduce_while({:ok, []}, &add_collation_drift(repo, &1, &2))
       |> reverse_drift()
@@ -187,29 +180,22 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * `nil` when the default collation version matches, or a map with `:database`, `:collation`, `:stored_version`, `:actual_version` and `:indexes` — the indexes outside the system schemas with a column on the default collation, each qualified with its schema and quoted as an SQL identifier. A comparison inside an index expression or a partial index predicate also uses the default collation, but is not listed.
+  * `{:ok, nil}` when the default collation version matches, or
+
+  * `{:ok, drift}` where `drift` is a map with `:database`, `:collation`, `:stored_version`, `:actual_version` and `:indexes` — the indexes outside the system schemas with a column on the default collation, each qualified with its schema and quoted as an SQL identifier. A comparison inside an index expression or a partial index predicate also uses the default collation, but is not listed, or
+
+  * `{:error, exception}` when the repo is not running or the database's collation cannot be read.
 
   ### Examples
 
       Localize.Ecto.Audit.database_collation_drift(MyApp.Repo)
-      #=> nil
+      #=> {:ok, nil}
 
   """
-  @spec database_collation_drift(module()) :: database_collation_drift()
-  def database_collation_drift(repo) do
-    case query_database_collation_drift(repo) do
-      {:ok, drift} -> drift
-      {:error, exception} -> raise exception
-    end
-  end
-
-  # database_collation_drift/1 as a tagged tuple, for
-  # Localize.Ecto.Collation.Inventory.
-  @doc false
-  @spec query_database_collation_drift(module()) ::
+  @spec database_collation_drift(module()) ::
           {:ok, database_collation_drift()} | {:error, Exception.t()}
-  def query_database_collation_drift(repo) do
-    case repo.query(@database_collation_sql, []) do
+  def database_collation_drift(repo) do
+    case query(repo, @database_collation_sql, []) do
       {:ok, %{rows: [row]}} ->
         database_drift(repo, row)
 
@@ -265,41 +251,45 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * A map with `:server` (`:postgres`, `:unicode`, `:icu_unicode` — the latter two `nil` before PostgreSQL 17) and `:application` (`:cldr`, `:unicode`). When the server's ICU Unicode version and the application's CLDR-implied Unicode version differ, `:drift?` is `true` — collation results computed in Elixir by `Localize.Collation` may then order edge-case strings differently from the server.
+  * `{:ok, versions}` where `versions` is a map with `:server` (`:postgres`, `:unicode`, `:icu_unicode` — the latter two `nil` before PostgreSQL 17) and `:application` (`:cldr`, `:unicode`). When the server's ICU Unicode version and the application's CLDR-implied Unicode version differ, `:drift?` is `true` — collation results computed in Elixir by `Localize.Collation` may then order edge-case strings differently from the server, or
+
+  * `{:error, exception}` when the repo is not running or the server version cannot be read.
 
   ### Examples
 
       Localize.Ecto.Audit.unicode_versions(MyApp.Repo)
-      #=> %{
-      #     server: %{postgres: "18.6 (Homebrew)", unicode: "16.0", icu_unicode: "17.0"},
-      #     application: %{cldr: "49.0.0", unicode: "18.0"},
-      #     drift?: true
-      #   }
+      #=> {:ok,
+      #     %{
+      #       server: %{postgres: "18.6 (Homebrew)", unicode: "16.0", icu_unicode: "17.0"},
+      #       application: %{cldr: "49.0.0", unicode: "18.0"},
+      #       drift?: true
+      #     }}
 
   """
-  @spec unicode_versions(module()) :: unicode_versions()
+  @spec unicode_versions(module()) :: {:ok, unicode_versions()} | {:error, Exception.t()}
   def unicode_versions(repo) do
-    %{rows: [[postgres_version]]} = repo.query!("SELECT current_setting('server_version')", [])
+    with {:ok, postgres_version} <- scalar(repo, "SELECT current_setting('server_version')") do
+      cldr_version = Localize.version()
+      application_unicode = Map.get(@cldr_unicode_versions, cldr_version.major)
 
-    cldr_version = Localize.version()
-    application_unicode = Map.get(@cldr_unicode_versions, cldr_version.major)
+      server_unicode = optional_scalar(repo, "SELECT unicode_version()")
+      server_icu_unicode = optional_scalar(repo, "SELECT icu_unicode_version()")
 
-    server_unicode = optional_scalar(repo, "SELECT unicode_version()")
-    server_icu_unicode = optional_scalar(repo, "SELECT icu_unicode_version()")
+      drift? =
+        not is_nil(server_icu_unicode) and not is_nil(application_unicode) and
+          server_icu_unicode != application_unicode
 
-    drift? =
-      not is_nil(server_icu_unicode) and not is_nil(application_unicode) and
-        server_icu_unicode != application_unicode
-
-    %{
-      server: %{
-        postgres: postgres_version,
-        unicode: server_unicode,
-        icu_unicode: server_icu_unicode
-      },
-      application: %{cldr: to_string(cldr_version), unicode: application_unicode},
-      drift?: drift?
-    }
+      {:ok,
+       %{
+         server: %{
+           postgres: postgres_version,
+           unicode: server_unicode,
+           icu_unicode: server_icu_unicode
+         },
+         application: %{cldr: to_string(cldr_version), unicode: application_unicode},
+         drift?: drift?
+       }}
+    end
   end
 
   @doc """
@@ -364,7 +354,7 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * A map with `:collation_drift`, `:database_collation_drift`, `:unicode_versions`, `:inventory_drift`, `:timezone_audit` and `:ok?` — `true` when no collation has drifted and every application time zone is known to the server. Inventory drift does not make `:ok?` false: it is harmless where the application runs a `Localize.Ecto.Collation.Inventory`, which this audit cannot see from a mix task. A gap between the server's ICU Unicode version and the application's is reported in `:unicode_versions` but does not make `:ok?` false: CLDR and ICU advance on separate schedules, and the gap only affects edge-case ordering.
+  * A map with `:collation_drift`, `:database_collation_drift`, `:unicode_versions`, `:inventory_drift`, `:timezone_audit` and `:ok?`. Each check's field holds the value its function returns in an `{:ok, value}` tuple, or `{:error, exception}` when the check could not run, so one failed check does not hide the others. `:ok?` is `true` when the collation, database collation and time zone checks ran, no collation has drifted and every application time zone is known to the server. Inventory drift does not make `:ok?` false: it is harmless where the application runs a `Localize.Ecto.Collation.Inventory`, which this audit cannot see from a mix task. A gap between the server's ICU Unicode version and the application's is reported in `:unicode_versions` but does not make `:ok?` false: CLDR and ICU advance on separate schedules, and the gap only affects edge-case ordering.
 
   ### Examples
 
@@ -374,21 +364,19 @@ defmodule Localize.Ecto.Audit do
   """
   @spec report(module()) :: report()
   def report(repo) do
-    collation_drift = collation_drift(repo)
-    database_drift = database_collation_drift(repo)
-    unicode_versions = unicode_versions(repo)
-    inventory_drift = report_inventory_drift(repo)
-    timezone_audit = timezone_audit(repo)
+    collation_drift = report_value(collation_drift(repo))
+    database_drift = report_value(database_collation_drift(repo))
+    timezone_audit = report_value(timezone_audit(repo))
 
     %{
       collation_drift: collation_drift,
       database_collation_drift: database_drift,
-      unicode_versions: unicode_versions,
-      inventory_drift: inventory_drift,
+      unicode_versions: report_value(unicode_versions(repo)),
+      inventory_drift: report_value(inventory_drift(repo)),
       timezone_audit: timezone_audit,
       ok?:
-        Enum.empty?(collation_drift) and is_nil(database_drift) and
-          Enum.empty?(timezone_audit.unknown_to_server)
+        match?([], collation_drift) and is_nil(database_drift) and
+          match?(%{unknown_to_server: []}, timezone_audit)
     }
   end
 
@@ -403,18 +391,28 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * A map with `:unknown_to_server` (canonical CLDR zones missing from `pg_timezone_names`, other than CLDR's `Etc/Unknown` placeholder) and `:unknown_to_application` (server zones absent from the CLDR inventory, excluding the `posix/`, `Etc/` and abbreviation-style entries PostgreSQL adds).
+  * `{:ok, audit}` where `audit` is a map with `:unknown_to_server` (canonical CLDR zones missing from `pg_timezone_names`, other than CLDR's `Etc/Unknown` placeholder) and `:unknown_to_application` (server zones absent from the CLDR inventory, excluding the `posix/`, `Etc/` and abbreviation-style entries PostgreSQL adds), or
+
+  * `{:error, exception}` when the repo is not running or the server's time zones cannot be read.
 
   ### Examples
 
-      Localize.Ecto.Audit.timezone_audit(MyApp.Repo).unknown_to_server
-      #=> []
+      Localize.Ecto.Audit.timezone_audit(MyApp.Repo)
+      #=> {:ok, %{unknown_to_server: [], unknown_to_application: ["America/Ciudad_Juarez"]}}
 
   """
-  @spec timezone_audit(module()) :: timezone_audit()
+  @spec timezone_audit(module()) :: {:ok, timezone_audit()} | {:error, Exception.t()}
   def timezone_audit(repo) do
-    %{rows: rows} = repo.query!("SELECT name FROM pg_timezone_names", [])
-    server_zones = rows |> List.flatten() |> MapSet.new()
+    with {:ok, %{rows: rows}} <- query(repo, "SELECT name FROM pg_timezone_names", []) do
+      {:ok, compare_timezones(rows)}
+    end
+  end
+
+  defp compare_timezones(rows) do
+    server_zones =
+      rows
+      |> List.flatten()
+      |> MapSet.new()
 
     application_zones =
       MapSet.new(Localize.DateTime.Timezone.known_timezones() -- @placeholder_zones)
@@ -436,11 +434,14 @@ defmodule Localize.Ecto.Audit do
     %{unknown_to_server: unknown_to_server, unknown_to_application: unknown_to_application}
   end
 
-  defp report_inventory_drift(repo) do
-    case inventory_drift(repo) do
-      {:ok, drift} -> drift
-      {:error, _exception} = error -> error
-    end
+  # A check's value in the report, or its error, so the report shows
+  # every check that ran even when one could not.
+  defp report_value({:ok, value}) do
+    value
+  end
+
+  defp report_value({:error, _exception} = error) do
+    error
   end
 
   # The locales keyed by the canonical id of their language tag, so the
@@ -478,7 +479,7 @@ defmodule Localize.Ecto.Audit do
   end
 
   defp add_collation_drift(repo, [oid, schema, name, stored, actual], {:ok, drift}) do
-    case repo.query(@dependent_indexes_sql, [oid]) do
+    case query(repo, @dependent_indexes_sql, [oid]) do
       {:ok, %{rows: index_rows}} ->
         entry = %{
           schema: schema,
@@ -509,7 +510,7 @@ defmodule Localize.Ecto.Audit do
   end
 
   defp database_drift(repo, [database, collation, stored, actual]) do
-    with {:ok, %{rows: index_rows}} <- repo.query(@default_collation_indexes_sql, []) do
+    with {:ok, %{rows: index_rows}} <- query(repo, @default_collation_indexes_sql, []) do
       {:ok,
        %{
          database: database,
@@ -532,9 +533,32 @@ defmodule Localize.Ecto.Audit do
     ~s["#{String.replace(identifier, ~s["], ~s[""])}"]
   end
 
+  # repo.query/2 raises for a repo that is not running, so that is
+  # checked first.
+  defp query(repo, sql, parameters) do
+    with :ok <- Inventory.ensure_running(repo) do
+      repo.query(sql, parameters)
+    end
+  end
+
+  defp scalar(repo, sql) do
+    case query(repo, sql, []) do
+      {:ok, %{rows: [[value]]}} ->
+        {:ok, value}
+
+      {:ok, result} ->
+        {:error, RuntimeError.exception("unexpected result for #{sql}: #{inspect(result)}")}
+
+      {:error, _exception} = error ->
+        error
+    end
+  end
+
+  # A function the server may not have (unicode_version/0 is new in
+  # PostgreSQL 17) reads as nil.
   defp optional_scalar(repo, sql) do
-    case repo.query(sql, []) do
-      {:ok, %{rows: [[value]]}} -> value
+    case scalar(repo, sql) do
+      {:ok, value} -> value
       {:error, _not_supported} -> nil
     end
   end

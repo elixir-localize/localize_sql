@@ -20,7 +20,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
 
     * Time zone names the application knows but the server does not (and the reverse).
 
-    Exits with a non-zero status when any collation drift is found, or a time zone the application knows is missing from the server, so the task can gate CI or deploys. A gap between the server's ICU Unicode version and the application's, and a difference between the server's collation locales and the bundled list, are printed and do not fail the task: the task cannot see whether the application runs an inventory.
+    Exits with a non-zero status when any collation drift is found, a time zone the application knows is missing from the server, or one of those checks cannot run, so the task can gate CI or deploys. A gap between the server's ICU Unicode version and the application's, and a difference between the server's collation locales and the bundled list, are printed and do not fail the task: the task cannot see whether the application runs an inventory.
 
     ## Command line options
 
@@ -61,7 +61,9 @@ if Code.ensure_loaded?(Ecto.Migration) do
         end
 
       if not Enum.all?(results, & &1.ok?) do
-        Mix.raise("collation or time zone drift detected — see the report above")
+        Mix.raise(
+          "collation or time zone drift detected, or a check failed — see the report above"
+        )
       end
 
       :ok
@@ -75,6 +77,10 @@ if Code.ensure_loaded?(Ecto.Migration) do
       print_unicode_versions(report.unicode_versions)
       print_inventory_drift(report.inventory_drift)
       print_timezone_audit(report.timezone_audit)
+    end
+
+    defp print_collation_drift({:error, exception}) do
+      print_error("Collation versions", exception)
     end
 
     defp print_collation_drift([]) do
@@ -96,6 +102,10 @@ if Code.ensure_loaded?(Ecto.Migration) do
       end
     end
 
+    defp print_database_drift({:error, exception}) do
+      print_error("Database default collation", exception)
+    end
+
     defp print_database_drift(nil) do
       Mix.shell().info("  Database default collation: no drift")
     end
@@ -110,6 +120,10 @@ if Code.ensure_loaded?(Ecto.Migration) do
       for sql <- Audit.remediation_sql(drift) do
         Mix.shell().info("      #{sql};")
       end
+    end
+
+    defp print_unicode_versions({:error, exception}) do
+      print_error("Unicode versions", exception)
     end
 
     defp print_unicode_versions(versions) do
@@ -133,7 +147,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
     end
 
     defp print_inventory_drift({:error, exception}) do
-      Mix.shell().error("  Collation inventory: not read — #{Exception.message(exception)}")
+      print_error("Collation inventory", exception)
     end
 
     defp print_inventory_drift(drift) do
@@ -165,6 +179,10 @@ if Code.ensure_loaded?(Ecto.Migration) do
       )
     end
 
+    defp print_timezone_audit({:error, exception}) do
+      print_error("Time zones", exception)
+    end
+
     defp print_timezone_audit(%{unknown_to_server: [], unknown_to_application: unknown}) do
       Mix.shell().info(
         "  Time zones: all application zones known to the server " <>
@@ -176,6 +194,10 @@ if Code.ensure_loaded?(Ecto.Migration) do
       Mix.shell().error(
         "  Time zones unknown to the server: #{Enum.join(audit.unknown_to_server, ", ")}"
       )
+    end
+
+    defp print_error(check, exception) do
+      Mix.shell().error("  #{check}: not checked — #{Exception.message(exception)}")
     end
   end
 end

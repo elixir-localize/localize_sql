@@ -385,8 +385,8 @@ defmodule Localize.Ecto.Collation.Inventory do
   end
 
   defp collation_drift(repo) do
-    with {:ok, drift} <- Audit.query_collation_drift(repo),
-         {:ok, database_drift} <- Audit.query_database_collation_drift(repo) do
+    with {:ok, drift} <- Audit.collation_drift(repo),
+         {:ok, database_drift} <- Audit.database_collation_drift(repo) do
       {:ok, drift ++ List.wrap(database_drift)}
     end
   end
@@ -444,7 +444,11 @@ defmodule Localize.Ecto.Collation.Inventory do
     {__MODULE__, :repo, repo}
   end
 
-  defp ensure_running(repo) when is_atom(repo) and not is_nil(repo) do
+  # Also used by Localize.Ecto.Audit, so a check on a repo that is not
+  # running returns an error rather than raising from repo.query/2.
+  @doc false
+  @spec ensure_running(term()) :: :ok | {:error, Exception.t()}
+  def ensure_running(repo) when is_atom(repo) and not is_nil(repo) do
     if repo_module?(repo) and running?(repo) do
       :ok
     else
@@ -452,7 +456,7 @@ defmodule Localize.Ecto.Collation.Inventory do
     end
   end
 
-  defp ensure_running(repo) do
+  def ensure_running(repo) do
     {:error, ArgumentError.exception("expected an Ecto repo module, got: #{inspect(repo)}")}
   end
 

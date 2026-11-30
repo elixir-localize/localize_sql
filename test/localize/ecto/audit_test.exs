@@ -15,7 +15,15 @@ defmodule Localize.Ecto.AuditTest do
       # A freshly created database records current collation versions,
       # so drift only appears after an ICU upgrade — the healthy path
       # is what CI can assert.
-      assert Audit.collation_drift(TestRepo) == []
+      assert Audit.collation_drift(TestRepo) == {:ok, []}
+    end
+
+    test "returns an error for a repo that is not running" do
+      assert {:error, %RuntimeError{}} = Audit.collation_drift(Localize.Ecto.NotARepo)
+    end
+
+    test "returns an error for a value that is not a repo" do
+      assert {:error, %ArgumentError{}} = Audit.collation_drift("MyApp.Repo")
     end
 
     test "detects an artificially drifted collation with its indexes" do
@@ -33,7 +41,7 @@ defmodule Localize.Ecto.AuditTest do
         []
       )
 
-      assert [entry] = Audit.collation_drift(TestRepo)
+      assert {:ok, [entry]} = Audit.collation_drift(TestRepo)
       assert entry.schema == "public"
       assert entry.name == "audit_drift"
       assert entry.stored_version == "0.0"
@@ -72,7 +80,7 @@ defmodule Localize.Ecto.AuditTest do
         []
       )
 
-      assert [entry] = Audit.collation_drift(TestRepo)
+      assert {:ok, [entry]} = Audit.collation_drift(TestRepo)
       assert entry.schema == "audit_tenant"
       assert entry.indexes == [~s[audit_tenant."Audit Words"], ~s[public."Audit Words"]]
 
@@ -87,7 +95,7 @@ defmodule Localize.Ecto.AuditTest do
         TestRepo.query!(sql, [])
       end
 
-      assert Audit.collation_drift(TestRepo) == []
+      assert Audit.collation_drift(TestRepo) == {:ok, []}
     after
       TestRepo.query!("drop table if exists public.audit_words", [])
       TestRepo.query!("drop schema if exists audit_tenant cascade", [])
@@ -96,17 +104,25 @@ defmodule Localize.Ecto.AuditTest do
 
   describe "database_collation_drift/1" do
     test "reports no drift on a healthy database" do
-      assert Audit.database_collation_drift(TestRepo) == nil
+      assert Audit.database_collation_drift(TestRepo) == {:ok, nil}
+    end
+
+    test "returns an error for a repo that is not running" do
+      assert {:error, %RuntimeError{}} = Audit.database_collation_drift(Localize.Ecto.NotARepo)
     end
   end
 
   describe "unicode_versions/1" do
     test "reports server and application versions" do
-      versions = Audit.unicode_versions(TestRepo)
+      {:ok, versions} = Audit.unicode_versions(TestRepo)
 
       assert is_binary(versions.server.postgres)
       assert is_binary(versions.application.cldr)
       assert is_boolean(versions.drift?)
+    end
+
+    test "returns an error for a repo that is not running" do
+      assert {:error, %RuntimeError{}} = Audit.unicode_versions(Localize.Ecto.NotARepo)
     end
   end
 
@@ -145,7 +161,7 @@ defmodule Localize.Ecto.AuditTest do
 
   describe "timezone_audit/1" do
     test "the application zone inventory is known to the server" do
-      audit = Audit.timezone_audit(TestRepo)
+      {:ok, audit} = Audit.timezone_audit(TestRepo)
 
       # Both inventories track IANA; dozens of drift entries can
       # appear when the server's tzdata lags CLDR (CI containers
@@ -159,7 +175,12 @@ defmodule Localize.Ecto.AuditTest do
 
     # CLDR's placeholder zone is no IANA zone, so no server has it.
     test "never reports CLDR's Etc/Unknown placeholder" do
-      refute "Etc/Unknown" in Audit.timezone_audit(TestRepo).unknown_to_server
+      {:ok, audit} = Audit.timezone_audit(TestRepo)
+      refute "Etc/Unknown" in audit.unknown_to_server
+    end
+
+    test "returns an error for a repo that is not running" do
+      assert {:error, %RuntimeError{}} = Audit.timezone_audit(Localize.Ecto.NotARepo)
     end
   end
 
@@ -182,6 +203,22 @@ defmodule Localize.Ecto.AuditTest do
       assert report.ok? ==
                (report.collation_drift == [] and is_nil(report.database_collation_drift) and
                   report.timezone_audit.unknown_to_server == [])
+    end
+
+    test "carries each check's error, and is not ok, for a repo that is not running" do
+      report = Audit.report(Localize.Ecto.NotARepo)
+
+      for check <- [
+            :collation_drift,
+            :database_collation_drift,
+            :unicode_versions,
+            :inventory_drift,
+            :timezone_audit
+          ] do
+        assert {:error, %RuntimeError{}} = Map.fetch!(report, check)
+      end
+
+      refute report.ok?
     end
   end
 end
