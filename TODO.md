@@ -8,7 +8,7 @@ Keeping `localize_sql` in step with the ICU a PostgreSQL server links, the Postg
 
 * [ ] **Check the generated migrations on localize 1.12** — localize 1.12 leaves a `-u-` value `true` out of `canonical_locale_id`, as TR35 asks, so the default ICU locale of `create_collation/2` becomes `'en-u-kn'` where it was `'en-u-kn-true'` (`test/localize/ecto/migration_test.exs` lines 40, 46 and 49 expect the old text). The collation names do not change: they come from `Localize.LanguageTag.U.encode/1`, which still gives `{"kn", "true"}`. Both forms mean the same to ICU. Found by the localize session, 2026-11-29. On 1.12 `pt` and `pt-BR` also resolve to `pt-x-icu` where 1.10 and 1.11 give `pt-BR-x-icu` (the same tailoring, but an index built with the old name no longer serves `ORDER BY`): say so in the CHANGELOG of the release that requires 1.12, and pin the test to `pt-x-icu` then.
 
-* [ ] **Teach `Localize.Ecto.Audit` about inventory drift** — report collation locales the server offers that the bundled list lacks (a missed opportunity) and any the list has that the server lacks (a latent runtime error).
+* [ ] **Return tagged tuples from the audit checks** — `collation_drift/1`, `database_collation_drift/1`, `unicode_versions/1` and `timezone_audit/1` call `repo.query!` and match `%{rows: ...} =` on the result, so an unreachable server raises (rule 2); changing their returns breaks the public API, so it belongs in a major release. `report/1` tests lists with `== []`, and the mix task uses keyword-form `if` and `unless`. Found 2026-11-30.
 
 * [ ] **Surface `collversion` mismatches prominently** — the only failure here with data-integrity consequences; PostgreSQL records it, the audit should make it loud and name `REINDEX`.
 
@@ -17,6 +17,8 @@ Keeping `localize_sql` in step with the ICU a PostgreSQL server links, the Postg
 * [ ] **Derive the Unicode version from Localize instead of a hand-maintained map** — Blocked on Localize exposing `unicode_version/0`, readable from the `[UCA version = ...]` line in `FractionalUCA.txt` at collation-table build time. Deletes `@cldr_unicode_versions` entirely.
 
 ## Done
+
+* [x] **Teach `Localize.Ecto.Audit` about inventory drift** — `inventory_drift/1`, in `report/1` and the mix task, compares the server's ICU collation locales with the bundled list as tags; it does not fail the task. 2026-11-30, unreleased (2.1.0).
 
 * [x] **Follow first-listed tie-breaking in `collation_test.exs`** — the test asserts `pt` and `pt-BR` resolve to one Portuguese collation, `pt-x-icu` on localize main and `pt-BR-x-icu` on 1.10 and 1.11. 2026-11-30.
 

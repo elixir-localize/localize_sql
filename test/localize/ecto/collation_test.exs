@@ -125,6 +125,12 @@ defmodule Localize.Ecto.CollationTest do
       assert "zh-Hant-TW" in known
       refute "zh-TW" in known
     end
+
+    test "lists each locale once, in byte order" do
+      locales = Collation.known_collations()
+      assert locales == Enum.uniq(locales)
+      assert locales == Enum.sort(locales)
+    end
   end
 
   describe "collation keyword resolution" do

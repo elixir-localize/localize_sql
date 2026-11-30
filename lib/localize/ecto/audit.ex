@@ -4,11 +4,15 @@ defmodule Localize.Ecto.Audit do
 
   Collations are compiled into indexes: when a PostgreSQL upgrade (or an OS upgrade underneath it) links a newer ICU library whose collation data changed, every index built with an affected collation is silently inconsistent with new comparisons until it is reindexed. PostgreSQL records the collation version each collation was created with and warns on first use after a change; this module surfaces the drift proactively and generates the remediation statements.
 
-  The primary public API is `report/1` — used by the `mix localize.ecto.audit` task — with `collation_drift/1`, `database_collation_drift/1`, `remediation_sql/1` and `unicode_versions/1` as the individual checks.
+  The primary public API is `report/1` — used by the `mix localize.ecto.audit` task — with `collation_drift/1`, `database_collation_drift/1`, `remediation_sql/1`, `unicode_versions/1`, `inventory_drift/1` and `timezone_audit/1` as the individual checks.
 
   All functions take a started `Ecto.Repo` for a PostgreSQL database.
 
   """
+
+  alias Localize.Ecto.Collation
+  alias Localize.Ecto.Collation.Inventory
+  alias Localize.LanguageTag
 
   # The Unicode version each recent CLDR release is built on, used to
   # compare the application's collation expectations (Localize bundles
@@ -86,12 +90,24 @@ defmodule Localize.Ecto.Audit do
         }
 
   @typedoc """
+  ICU collation locales the server offers that the bundled list lacks,
+  and those the bundled list has that the server lacks, and whether a
+  `Localize.Ecto.Collation.Inventory` has loaded the repo's own list.
+  """
+  @type inventory_drift :: %{
+          missing_from_bundled: [String.t()],
+          missing_from_server: [String.t()],
+          inventory_loaded?: boolean()
+        }
+
+  @typedoc """
   The combined result of every audit, as returned by `report/1`.
   """
   @type report :: %{
           collation_drift: [map()],
           database_collation_drift: database_collation_drift(),
           unicode_versions: unicode_versions(),
+          inventory_drift: inventory_drift() | {:error, Exception.t()},
           timezone_audit: timezone_audit(),
           ok?: boolean()
         }
@@ -234,6 +250,59 @@ defmodule Localize.Ecto.Audit do
   end
 
   @doc """
+  Compares the ICU collation locales the server offers with the list
+  bundled with this library.
+
+  `Localize.Ecto.Collation.collation_for/2` resolves against the
+  bundled list unless a `Localize.Ecto.Collation.Inventory` has loaded
+  the repo's own. A locale the server offers that the bundled list
+  lacks is a missed opportunity: it resolves to a broader collation. A
+  locale the bundled list has that the server lacks is a latent error:
+  a query that resolves to it fails because the collation does not
+  exist. A loaded inventory removes both. Locales are compared as
+  language tags.
+
+  ### Arguments
+
+  * `repo` is a started `Ecto.Repo` module for a PostgreSQL database.
+
+  ### Returns
+
+  * `{:ok, drift}` where `drift` is a map with `:missing_from_bundled`
+    and `:missing_from_server`, each a sorted list of locale strings
+    without the `-x-icu` suffix, and `:inventory_loaded?`, `true` when
+    a `Localize.Ecto.Collation.Inventory` in this node has loaded the
+    repo's collations, or
+
+  * `{:error, exception}` when the repo is not running or its
+    collations cannot be read.
+
+  ### Examples
+
+      Localize.Ecto.Audit.inventory_drift(MyApp.Repo)
+      #=> {:ok,
+      #     %{
+      #       missing_from_bundled: ["ba", "ba-RU", "bua", "bua-RU", "en-EE", ...],
+      #       missing_from_server: [],
+      #       inventory_loaded?: false
+      #     }}
+
+  """
+  @spec inventory_drift(module()) :: {:ok, inventory_drift()} | {:error, Exception.t()}
+  def inventory_drift(repo) do
+    with {:ok, server_locales} <- Inventory.query_locales(repo),
+         {:ok, server} <- canonical_locales(server_locales),
+         {:ok, bundled} <- canonical_locales(Collation.known_collations()) do
+      {:ok,
+       %{
+         missing_from_bundled: missing_locales(server, bundled),
+         missing_from_server: missing_locales(bundled, server),
+         inventory_loaded?: match?({:ok, _locales}, Inventory.locales(repo))
+       }}
+    end
+  end
+
+  @doc """
   Runs every audit and returns the combined result.
 
   ### Arguments
@@ -242,7 +311,7 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * A map with `:collation_drift`, `:database_collation_drift`, `:unicode_versions`, `:timezone_audit` and `:ok?` — `true` when no collation has drifted and every application time zone is known to the server. A gap between the server's ICU Unicode version and the application's is reported in `:unicode_versions` but does not make `:ok?` false: CLDR and ICU advance on separate schedules, and the gap only affects edge-case ordering.
+  * A map with `:collation_drift`, `:database_collation_drift`, `:unicode_versions`, `:inventory_drift`, `:timezone_audit` and `:ok?` — `true` when no collation has drifted and every application time zone is known to the server. Inventory drift does not make `:ok?` false: it is harmless where the application runs a `Localize.Ecto.Collation.Inventory`, which this audit cannot see from a mix task. A gap between the server's ICU Unicode version and the application's is reported in `:unicode_versions` but does not make `:ok?` false: CLDR and ICU advance on separate schedules, and the gap only affects edge-case ordering.
 
   ### Examples
 
@@ -255,12 +324,14 @@ defmodule Localize.Ecto.Audit do
     collation_drift = collation_drift(repo)
     database_drift = database_collation_drift(repo)
     unicode_versions = unicode_versions(repo)
+    inventory_drift = report_inventory_drift(repo)
     timezone_audit = timezone_audit(repo)
 
     %{
       collation_drift: collation_drift,
       database_collation_drift: database_drift,
       unicode_versions: unicode_versions,
+      inventory_drift: inventory_drift,
       timezone_audit: timezone_audit,
       ok?:
         collation_drift == [] and is_nil(database_drift) and
@@ -310,6 +381,47 @@ defmodule Localize.Ecto.Audit do
       |> Enum.sort()
 
     %{unknown_to_server: unknown_to_server, unknown_to_application: unknown_to_application}
+  end
+
+  defp report_inventory_drift(repo) do
+    case inventory_drift(repo) do
+      {:ok, drift} -> drift
+      {:error, _exception} = error -> error
+    end
+  end
+
+  # The locales keyed by the canonical id of their language tag, so the
+  # two lists are compared as tags rather than as text.
+  defp canonical_locales(locales) do
+    Enum.reduce_while(locales, {:ok, %{}}, &put_canonical_locale/2)
+  end
+
+  defp put_canonical_locale(locale, {:ok, canonical_locales}) do
+    case canonical_locale_id(locale) do
+      {:ok, canonical_locale_id} ->
+        {:cont, {:ok, Map.put(canonical_locales, canonical_locale_id, locale)}}
+
+      {:error, _exception} = error ->
+        {:halt, error}
+    end
+  end
+
+  # LanguageTag.parse/1 validates the subtags without the likely-subtag
+  # lookup LanguageTag.new/1 makes, which is slow for a list of hundreds.
+  defp canonical_locale_id(locale) do
+    with {:ok, language_tag} <- LanguageTag.parse(locale),
+         canonical_locale_id when is_binary(canonical_locale_id) <-
+           LanguageTag.to_string(language_tag) do
+      {:ok, canonical_locale_id}
+    end
+  end
+
+  # The locales of `canonical_locales` whose tag is not in `other`.
+  defp missing_locales(canonical_locales, other) do
+    canonical_locales
+    |> Map.drop(Map.keys(other))
+    |> Map.values()
+    |> Enum.sort()
   end
 
   defp optional_scalar(repo, sql) do

@@ -60,12 +60,15 @@ Audit for MyApp.Repo
   Server: PostgreSQL 18.6 (Homebrew), Unicode 16.0, ICU Unicode 17.0
   Application: CLDR 49.0.0, Unicode 18.0
   The server's ICU Unicode version differs from the application's — Elixir-side and SQL-side collation may order edge cases differently
+  Collation inventory: 25 server collations the bundled list lacks, resolved to a broader collation unless the application runs Localize.Ecto.Collation.Inventory: ba, ba-RU, bua, …
   Time zones: all application zones known to the server (100 server-only zones)
 ```
 
 A server reports two Unicode versions and they are allowed to differ: the first is the version PostgreSQL itself was built against, which governs the builtin collations and case conversion, and the second belongs to the ICU library it links, which governs every `…-x-icu` collation. A PostgreSQL 18.6 build linked against ICU 78 reports 16.0 and 17.0 respectively. The application's figure is the Unicode version behind the CLDR release Localize bundles — CLDR 49 is Unicode 18.0 — and it is the ICU number it is compared against, since that is the side that decides how `COLLATE "de-x-icu"` orders a query. Those two differ by one version in the run above, so the audit prints a warning; the task still succeeds, because a Unicode gap is information rather than a fault.
 
 When they do diverge the audit says so, and the consequence is confined to characters added or re-weighted between the two Unicode versions; ordinary text orders identically on both sides. A gap in either direction is normal — CLDR and the ICU a server is built against advance on separate schedules — so treat the warning as information about which edge cases may differ, not as a fault to fix.
+
+The collation inventory line compares the server's ICU collations with the list bundled with this library, which is kept at the oldest supported ICU so that a newer server only ever has more. A collation the bundled list lacks resolves to a broader one; a collation the server lacks would fail at query time. Running [`Localize.Ecto.Collation.Inventory`](https://hexdocs.pm/localize_sql/Localize.Ecto.Collation.Inventory.html) makes resolution use the server's own list and removes both, so neither fails the task.
 
 ## Serializing Localize types
 

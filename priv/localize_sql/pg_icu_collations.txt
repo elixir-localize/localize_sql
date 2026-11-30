@@ -810,7 +810,6 @@ ug-CN
 uk
 uk-UA
 und
-und
 ur
 ur-IN
 ur-PK

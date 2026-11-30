@@ -16,9 +16,11 @@ if Code.ensure_loaded?(Ecto.Migration) do
 
     * The server's PostgreSQL/Unicode/ICU versions versus the application's CLDR version.
 
+    * ICU collation locales the server offers that the list bundled with this library lacks, and those the bundled list has that the server lacks. Both are harmless where the application runs `Localize.Ecto.Collation.Inventory`.
+
     * Time zone names the application knows but the server does not (and the reverse).
 
-    Exits with a non-zero status when any collation drift is found, or a time zone the application knows is missing from the server, so the task can gate CI or deploys. A gap between the server's ICU Unicode version and the application's is printed as a warning and does not fail the task.
+    Exits with a non-zero status when any collation drift is found, or a time zone the application knows is missing from the server, so the task can gate CI or deploys. A gap between the server's ICU Unicode version and the application's, and a difference between the server's collation locales and the bundled list, are printed and do not fail the task: the task cannot see whether the application runs an inventory.
 
     ## Command line options
 
@@ -67,6 +69,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
       print_collation_drift(report.collation_drift)
       print_database_drift(report.database_collation_drift)
       print_unicode_versions(report.unicode_versions)
+      print_inventory_drift(report.inventory_drift)
       print_timezone_audit(report.timezone_audit)
     end
 
@@ -119,6 +122,39 @@ if Code.ensure_loaded?(Ecto.Migration) do
             "Elixir-side and SQL-side collation may order edge cases differently"
         )
       end
+    end
+
+    defp print_inventory_drift({:error, exception}) do
+      Mix.shell().error("  Collation inventory: not read — #{Exception.message(exception)}")
+    end
+
+    defp print_inventory_drift(drift) do
+      print_missing_from_bundled(drift.missing_from_bundled)
+      print_missing_from_server(drift.missing_from_server)
+    end
+
+    defp print_missing_from_bundled([]) do
+      Mix.shell().info("  Collation inventory: the bundled list has every server collation")
+    end
+
+    defp print_missing_from_bundled(locales) do
+      Mix.shell().info(
+        "  Collation inventory: #{length(locales)} server collations the bundled list lacks, " <>
+          "resolved to a broader collation unless the application runs " <>
+          "Localize.Ecto.Collation.Inventory: #{Enum.join(locales, ", ")}"
+      )
+    end
+
+    defp print_missing_from_server([]) do
+      :ok
+    end
+
+    defp print_missing_from_server(locales) do
+      Mix.shell().error(
+        "  Collation inventory: #{length(locales)} bundled collations the server lacks; " <>
+          "a query resolving to one fails unless the application runs " <>
+          "Localize.Ecto.Collation.Inventory: #{Enum.join(locales, ", ")}"
+      )
     end
 
     defp print_timezone_audit(%{unknown_to_server: [], unknown_to_application: unknown}) do

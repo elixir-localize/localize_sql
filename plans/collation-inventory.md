@@ -1,8 +1,8 @@
 # Collation inventory and version drift
 
-**Status:** in progress, 2026-11-29
+**Status:** in progress, 2026-11-30
 
-The runtime inventory is built: `Localize.Ecto.Collation.Inventory`, a process the host lists after its repos, reads `pg_collation` and `collation_for/2` resolves against it (decided 2026-11-29: host-owned, rather than a `:repo` on every call, because the query macros resolve before any repo is involved and ash_localize calls `collation_for/2` with a locale alone). The audit items remain.
+The runtime inventory is built: `Localize.Ecto.Collation.Inventory`, a process the host lists after its repos, reads `pg_collation` and `collation_for/2` resolves against it (decided 2026-11-29: host-owned, rather than a `:repo` on every call, because the query macros resolve before any repo is involved and ash_localize calls `collation_for/2` with a locale alone). `Localize.Ecto.Audit.inventory_drift/1` reports drift between the server and the bundled list, without failing the audit task, since the task cannot see whether the application runs an inventory (2026-11-30). The `collversion` item remains.
 
 `localize_sql` has to stay in step with four independently versioned moving
 parts: the ICU a PostgreSQL server happens to link, the PostgreSQL major, the

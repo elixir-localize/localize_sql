@@ -4,6 +4,8 @@ defmodule Localize.Ecto.AuditTest do
   use ExUnit.Case, async: false
 
   alias Localize.Ecto.Audit
+  alias Localize.Ecto.Collation
+  alias Localize.Ecto.Collation.Inventory
   alias Localize.Ecto.TestRepo
 
   doctest Localize.Ecto.Audit
@@ -63,6 +65,39 @@ defmodule Localize.Ecto.AuditTest do
     end
   end
 
+  describe "inventory_drift/1" do
+    test "the server has every bundled collation locale" do
+      # The bundled list is kept at the oldest supported ICU inventory.
+      assert {:ok, %{missing_from_server: []}} = Audit.inventory_drift(TestRepo)
+    end
+
+    test "reports the server's collation locales the bundled list lacks" do
+      {:ok, server_locales} = Inventory.query_locales(TestRepo)
+      {:ok, drift} = Audit.inventory_drift(TestRepo)
+
+      # With nothing missing from the server, the server's list is the
+      # bundled list and these.
+      assert drift.missing_from_server == []
+      assert drift.missing_from_bundled == Enum.sort(drift.missing_from_bundled)
+
+      assert length(drift.missing_from_bundled) ==
+               length(server_locales) - length(Collation.known_collations())
+    end
+
+    test "reports whether an inventory has loaded the repo" do
+      assert {:ok, %{inventory_loaded?: false}} = Audit.inventory_drift(TestRepo)
+
+      pid = start_supervised!({Inventory, repo: TestRepo})
+      :sys.get_state(pid)
+
+      assert {:ok, %{inventory_loaded?: true}} = Audit.inventory_drift(TestRepo)
+    end
+
+    test "returns an error for a repo that is not running" do
+      assert {:error, %RuntimeError{}} = Audit.inventory_drift(Localize.Ecto.NotARepo)
+    end
+  end
+
   describe "timezone_audit/1" do
     test "the application zone inventory is known to the server" do
       audit = Audit.timezone_audit(TestRepo)
@@ -89,6 +124,7 @@ defmodule Localize.Ecto.AuditTest do
 
       assert Map.has_key?(report, :collation_drift)
       assert Map.has_key?(report, :unicode_versions)
+      assert %{missing_from_server: []} = report.inventory_drift
       assert is_boolean(report.ok?)
     end
 
