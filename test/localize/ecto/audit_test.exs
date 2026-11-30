@@ -121,6 +121,27 @@ defmodule Localize.Ecto.AuditTest do
       assert is_boolean(versions.drift?)
     end
 
+    test "takes the application's Unicode version from Localize's collation data" do
+      {:ok, versions} = Audit.unicode_versions(TestRepo)
+
+      assert versions.application.unicode == Localize.Collation.unicode_version()
+    end
+
+    # PostgreSQL writes "18.0" where Localize writes "18.0.0"; the two are
+    # one version, so drift? compares the parts without trailing zeros.
+    test "drift? ignores trailing zero parts" do
+      {:ok, versions} = Audit.unicode_versions(TestRepo)
+      server = versions.server.icu_unicode
+
+      if is_nil(server) do
+        refute versions.drift?
+      else
+        [major, minor | _] = String.split(versions.application.unicode, ".")
+        same? = server in ["#{major}.#{minor}", versions.application.unicode]
+        assert versions.drift? == not same?
+      end
+    end
+
     test "returns an error for a repo that is not running" do
       assert {:error, %RuntimeError{}} = Audit.unicode_versions(Localize.Ecto.NotARepo)
     end

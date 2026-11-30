@@ -14,25 +14,6 @@ defmodule Localize.Ecto.Audit do
   alias Localize.Ecto.Collation.Inventory
   alias Localize.LanguageTag
 
-  # The Unicode version each recent CLDR release is built on, used to
-  # compare the application's collation expectations (Localize bundles
-  # CLDR root collation data) with the server's ICU Unicode version.
-  #
-  # Read these from the `[UCA version = ...]` header of `common/uca/
-  # FractionalUCA.txt` at the corresponding CLDR release tag — that is
-  # the file Localize builds its collation table from. Do not use
-  # `common/dtd/ldmlSupplemental.dtd`, whose `unicodeVersion` attribute
-  # has been left at 16.0.0 since CLDR 46 (CLDR-17225).
-  @cldr_unicode_versions %{
-    43 => "15.0",
-    44 => "15.1",
-    45 => "15.1",
-    46 => "16.0",
-    47 => "16.0",
-    48 => "17.0",
-    49 => "18.0"
-  }
-
   # CLDR's placeholder for a zone it cannot name. It is in Localize's
   # inventory but is no IANA zone, so no server has it, and the time zone
   # audit leaves it out.
@@ -98,12 +79,13 @@ defmodule Localize.Ecto.Audit do
 
   @typedoc """
   The server and application collation Unicode versions, and whether
-  they have drifted apart. The individual versions are read from the
-  server or derived from bundled data and are left as opaque terms.
+  they have drifted apart. The server's versions are read from the
+  server and are left as opaque terms; the application's Unicode
+  version is that of Localize's collation data.
   """
   @type unicode_versions :: %{
           server: %{postgres: term(), unicode: term(), icu_unicode: term()},
-          application: %{cldr: String.t(), unicode: term()},
+          application: %{cldr: String.t(), unicode: String.t() | nil},
           drift?: boolean()
         }
 
@@ -251,7 +233,7 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * `{:ok, versions}` where `versions` is a map with `:server` (`:postgres`, `:unicode`, `:icu_unicode` — the latter two `nil` before PostgreSQL 17) and `:application` (`:cldr`, `:unicode`). When the server's ICU Unicode version and the application's CLDR-implied Unicode version differ, `:drift?` is `true` — collation results computed in Elixir by `Localize.Collation` may then order edge-case strings differently from the server, or
+  * `{:ok, versions}` where `versions` is a map with `:server` (`:postgres`, `:unicode`, `:icu_unicode` — the latter two `nil` before PostgreSQL 17) and `:application` (`:cldr`, and `:unicode` from `Localize.Collation.unicode_version/0`). When the server's ICU Unicode version and the application's collation Unicode version differ, `:drift?` is `true` — collation results computed in Elixir by `Localize.Collation` may then order edge-case strings differently from the server, or
 
   * `{:error, exception}` when the repo is not running or the server version cannot be read.
 
@@ -261,7 +243,7 @@ defmodule Localize.Ecto.Audit do
       #=> {:ok,
       #     %{
       #       server: %{postgres: "18.6 (Homebrew)", unicode: "16.0", icu_unicode: "17.0"},
-      #       application: %{cldr: "49.0.0", unicode: "18.0"},
+      #       application: %{cldr: "49.0.0", unicode: "18.0.0"},
       #       drift?: true
       #     }}
 
@@ -270,14 +252,14 @@ defmodule Localize.Ecto.Audit do
   def unicode_versions(repo) do
     with {:ok, postgres_version} <- scalar(repo, "SELECT current_setting('server_version')") do
       cldr_version = Localize.version()
-      application_unicode = Map.get(@cldr_unicode_versions, cldr_version.major)
+      application_unicode = Localize.Collation.unicode_version()
 
       server_unicode = optional_scalar(repo, "SELECT unicode_version()")
       server_icu_unicode = optional_scalar(repo, "SELECT icu_unicode_version()")
 
       drift? =
         not is_nil(server_icu_unicode) and not is_nil(application_unicode) and
-          server_icu_unicode != application_unicode
+          not same_unicode_version?(server_icu_unicode, application_unicode)
 
       {:ok,
        %{
@@ -552,6 +534,19 @@ defmodule Localize.Ecto.Audit do
       {:error, _exception} = error ->
         error
     end
+  end
+
+  # PostgreSQL writes a Unicode version as "17.0" and Localize as
+  # "18.0.0", so trailing zero parts are left out of the comparison.
+  defp same_unicode_version?(server_version, application_version) do
+    significant_parts(server_version) == significant_parts(application_version)
+  end
+
+  defp significant_parts(version) do
+    version
+    |> String.split(".")
+    |> Enum.reverse()
+    |> Enum.drop_while(&(&1 == "0"))
   end
 
   # A function the server may not have (unicode_version/0 is new in

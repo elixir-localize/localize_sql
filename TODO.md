@@ -4,11 +4,11 @@ Keeping `localize_sql` in step with the ICU a PostgreSQL server links, the Postg
 
 ## Blocked
 
-* [ ] **Derive the Unicode version from Localize instead of a hand-maintained map** — Blocked on Localize exposing `unicode_version/0`, readable from the `[UCA version = ...]` line in `FractionalUCA.txt` at collation-table build time. Deletes `@cldr_unicode_versions` entirely. Localize main `e9a00bdc` still has none (2026-11-30): `Localize.Number.Lexer.Categories.unicode_version/0` is `@doc false` and gives the `unicode` library's version.
-
 * [ ] **Depend on localize 1.12 from hex** — `mix.exs` takes localize from `../localize` while 1.12 is unreleased; the collation, text search and migration code needs its `requested_subtags/1` and `put_locale_keyword/3`. Replace the path with `{:localize, "~> 1.12"}` before release. Blocked on localize 1.12 on hex.
 
 ## Done
+
+* [x] **Derive the Unicode version from Localize instead of a hand-maintained map** — `unicode_versions/1` reads `Localize.Collation.unicode_version/0`, and `@cldr_unicode_versions` is gone. 2026-12-01, v2.1.0.
 
 * [x] **Take locales apart as tags, never as text (rule 13)** — collation matching, the collation cache key, the text search language and the migration's tailoring merge read subtags and keywords from the tag. 2026-11-30, v2.1.0.
 

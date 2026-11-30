@@ -1,6 +1,6 @@
 # Collation inventory and version drift
 
-**Status:** in progress, 2026-11-30
+**Status:** in progress, 2026-12-01
 
 The runtime inventory is built: `Localize.Ecto.Collation.Inventory`, a process the host lists after its repos, reads `pg_collation` and `collation_for/2` resolves against it (decided 2026-11-29: host-owned, rather than a `:repo` on every call, because the query macros resolve before any repo is involved and ash_localize calls `collation_for/2` with a locale alone). `Localize.Ecto.Audit.inventory_drift/1` reports drift between the server and the bundled list, without failing the audit task, since the task cannot see whether the application runs an inventory (2026-11-30). The audit names every drifted collation's indexes with their schema, and the database default collation's too, with the `REINDEX` statements for each (2026-11-30). PostgreSQL's own mismatch warning reaches an Ecto application only as a notice in the query result, which Postgrex keeps and nothing logs, so the inventory logs a warning with the statements as it loads a repo (user, 2026-11-30).
 
@@ -44,14 +44,12 @@ an ICU tailoring change silently invalidates existing index ordering, and the
 fix is `REINDEX`. PostgreSQL already records the mismatch; the audit should
 make it loud.
 
-## Localize records no Unicode version
+## The application's Unicode version comes from Localize
 
-There is no `unicode_version/0` accessor and nothing in the supplemental data,
-which is why this library carries a hand-maintained `@cldr_unicode_versions`
-lookup table that has now been wrong twice. Deriving it from the shipped CLDR
-data — the `[UCA version = ...]` line in `FractionalUCA.txt` is right there at
-collation-table build time — would let the audit read a fact instead of a
-guess, and would delete the map entirely.
+Localize 1.12 added `Localize.Collation.unicode_version/0`, read from the
+`[UCA version = ...]` line of `FractionalUCA.txt` as the collation table is
+built. The audit reads it, and the hand-maintained `@cldr_unicode_versions`
+table, wrong twice, is gone (2026-12-01).
 
 ## Cadence
 

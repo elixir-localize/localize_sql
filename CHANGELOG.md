@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+* `Localize.Ecto.Audit.unicode_versions/1` takes the application's Unicode version from `Localize.Collation.unicode_version/0` (`"18.0.0"`), replacing the CLDR-to-Unicode table kept by hand.
+
 * The `:indexes` of `Localize.Ecto.Audit.collation_drift/1` are qualified with their schema and quoted (`public.products_name_de`), and each entry carries the collation's `:schema`.
 
 ### Fixed
