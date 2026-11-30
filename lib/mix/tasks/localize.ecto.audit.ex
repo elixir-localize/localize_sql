@@ -52,11 +52,15 @@ if Code.ensure_loaded?(Ecto.Migration) do
 
           report = Audit.report(repo)
           print_report(repo, report)
-          if started, do: repo.stop()
+
+          if started do
+            repo.stop()
+          end
+
           report
         end
 
-      unless Enum.all?(results, & &1.ok?) do
+      if not Enum.all?(results, & &1.ok?) do
         Mix.raise("collation or time zone drift detected — see the report above")
       end
 

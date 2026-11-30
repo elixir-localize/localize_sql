@@ -387,8 +387,8 @@ defmodule Localize.Ecto.Audit do
       inventory_drift: inventory_drift,
       timezone_audit: timezone_audit,
       ok?:
-        collation_drift == [] and is_nil(database_drift) and
-          timezone_audit.unknown_to_server == []
+        Enum.empty?(collation_drift) and is_nil(database_drift) and
+          Enum.empty?(timezone_audit.unknown_to_server)
     }
   end
 
