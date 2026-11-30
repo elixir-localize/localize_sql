@@ -26,8 +26,10 @@ defmodule Localize.LanguageTag.Ecto.Type do
 
   `cast/1` accepts a `t:Localize.LanguageTag.t/0`, or any locale
   identifier `Localize.validate_locale/1` accepts — a string (`"en-US"`)
-  or an atom (`:"en-US"`). An identifier that is not a valid locale
-  returns an error rather than being stored.
+  or an atom (`:"en-US"`). A language tag is validated too, so a tag from
+  `Localize.LanguageTag.new/1` casts to the tag `Localize.validate_locale/1`
+  returns. An identifier that is not a valid locale returns an error
+  rather than being stored.
 
   """
 
@@ -47,11 +49,7 @@ defmodule Localize.LanguageTag.Ecto.Type do
     {:ok, nil}
   end
 
-  def cast(%LanguageTag{} = language_tag) do
-    {:ok, language_tag}
-  end
-
-  def cast(locale) when is_binary(locale) or is_atom(locale) do
+  def cast(locale) when is_struct(locale, LanguageTag) or is_binary(locale) or is_atom(locale) do
     case Localize.validate_locale(locale) do
       {:ok, language_tag} -> {:ok, language_tag}
       {:error, _exception} -> {:error, message: @invalid_message, value: locale}

@@ -36,17 +36,27 @@ defmodule Localize.Ecto.MigrationTest do
     end
 
     test "tailoring options merge into the locale and name" do
-      assert Migration.create_collation_sql("en", numeric: true) ==
+      # Localize 1.12 leaves a -u- value `true` out of the canonical
+      # locale ('en-u-kn'), as TR35 asks; 1.10 and 1.11 keep it. Both mean
+      # the same to ICU, and PostgreSQL stores the short form for either.
+      # Pin the short form once the localize floor is ~> 1.12.
+      assert Migration.create_collation_sql("en", numeric: true) in [
+               ~s[CREATE COLLATION "en-u-kn-true-x-icu" (provider = icu, locale = 'en-u-kn')],
                ~s[CREATE COLLATION "en-u-kn-true-x-icu" (provider = icu, locale = 'en-u-kn-true')]
+             ]
 
       assert Migration.create_collation_sql("und", strength: :primary) ==
                ~s[CREATE COLLATION "und-u-ks-level1-x-icu" (provider = icu, locale = 'und-u-ks-level1', deterministic = false)]
 
-      assert Migration.create_collation_sql("und", strength: :primary, case_level: true) ==
+      assert Migration.create_collation_sql("und", strength: :primary, case_level: true) in [
+               ~s[CREATE COLLATION "und-u-kc-true-ks-level1-x-icu" (provider = icu, locale = 'und-u-kc-ks-level1', deterministic = false)],
                ~s[CREATE COLLATION "und-u-kc-true-ks-level1-x-icu" (provider = icu, locale = 'und-u-kc-true-ks-level1', deterministic = false)]
+             ]
 
-      assert Migration.create_collation_sql("de-u-co-phonebk", numeric: true) ==
+      assert Migration.create_collation_sql("de-u-co-phonebk", numeric: true) in [
+               ~s[CREATE COLLATION "de-u-co-phonebk-kn-true-x-icu" (provider = icu, locale = 'de-u-co-phonebk-kn')],
                ~s[CREATE COLLATION "de-u-co-phonebk-kn-true-x-icu" (provider = icu, locale = 'de-u-co-phonebk-kn-true')]
+             ]
     end
 
     test "tailoring options reject invalid values" do

@@ -21,9 +21,17 @@ defmodule Localize.LanguageTag.Ecto.TypeTest do
       assert {:ok, %LanguageTag{}} = Type.cast(:"en-US")
     end
 
-    test "passes a language tag through" do
+    test "passes a validated language tag through" do
       {:ok, tag} = Localize.validate_locale("en-US")
       assert Type.cast(tag) == {:ok, tag}
+    end
+
+    test "validates a language tag from LanguageTag.new/1" do
+      # On localize 1.12 a tag from new/1 has no matched locale; the cast
+      # gives the tag validate_locale/1 returns, as a cast string does.
+      tag = LanguageTag.new!("en-AU")
+      assert Type.cast(tag) == Localize.validate_locale(tag)
+      assert {:ok, %LanguageTag{}} = Type.cast(tag)
     end
 
     # The tags are not identical — each preserves the identifier it was

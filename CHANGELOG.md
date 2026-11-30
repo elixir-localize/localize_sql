@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 * The bundled collation list no longer lists `und` twice.
 
+* `Localize.LanguageTag.Ecto.Type.cast/1` validates a language tag, so a tag from `Localize.LanguageTag.new/1` casts to the tag `Localize.validate_locale/1` returns.
+
 ## [2.0.0] — 2026-11-26
 
 ### Breaking changes
