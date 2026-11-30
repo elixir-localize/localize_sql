@@ -171,7 +171,7 @@ defmodule LocalizeSql.MixProject do
   defp deps do
     [
       {:ecto, "~> 3.12"},
-      {:localize, "~> 1.10"},
+      {:localize, path: "../localize", override: true},
       {:ecto_sql, "~> 3.12", optional: true},
       {:elixir_make, "~> 0.8", optional: true, runtime: false},
       {:postgrex, "~> 0.20", optional: true},

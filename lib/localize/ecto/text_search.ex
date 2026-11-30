@@ -10,41 +10,43 @@ defmodule Localize.Ecto.TextSearch do
 
   """
 
+  alias Localize.LanguageTag
+
   # PostgreSQL's built-in text search configurations (snowball
   # stemmers plus the hunspell-less defaults), keyed by the language
   # subtag they cover. All three Norwegian subtags share the bokmål
   # based stemmer, matching PostgreSQL's single 'norwegian' config.
   @configs_by_language %{
-    "ar" => "arabic",
-    "hy" => "armenian",
-    "eu" => "basque",
-    "ca" => "catalan",
-    "da" => "danish",
-    "nl" => "dutch",
-    "en" => "english",
-    "fi" => "finnish",
-    "fr" => "french",
-    "de" => "german",
-    "el" => "greek",
-    "hi" => "hindi",
-    "hu" => "hungarian",
-    "id" => "indonesian",
-    "ga" => "irish",
-    "it" => "italian",
-    "lt" => "lithuanian",
-    "ne" => "nepali",
-    "nb" => "norwegian",
-    "nn" => "norwegian",
-    "no" => "norwegian",
-    "pt" => "portuguese",
-    "ro" => "romanian",
-    "ru" => "russian",
-    "sr" => "serbian",
-    "es" => "spanish",
-    "sv" => "swedish",
-    "ta" => "tamil",
-    "tr" => "turkish",
-    "yi" => "yiddish"
+    ar: "arabic",
+    hy: "armenian",
+    eu: "basque",
+    ca: "catalan",
+    da: "danish",
+    nl: "dutch",
+    en: "english",
+    fi: "finnish",
+    fr: "french",
+    de: "german",
+    el: "greek",
+    hi: "hindi",
+    hu: "hungarian",
+    id: "indonesian",
+    ga: "irish",
+    it: "italian",
+    lt: "lithuanian",
+    ne: "nepali",
+    nb: "norwegian",
+    nn: "norwegian",
+    no: "norwegian",
+    pt: "portuguese",
+    ro: "romanian",
+    ru: "russian",
+    sr: "serbian",
+    es: "spanish",
+    sv: "swedish",
+    ta: "tamil",
+    tr: "turkish",
+    yi: "yiddish"
   }
 
   @fallback_config "simple"
@@ -86,13 +88,12 @@ defmodule Localize.Ecto.TextSearch do
   @spec config_for(Localize.locale() | String.t(), Keyword.t()) ::
           {:ok, String.t()} | {:error, Exception.t()}
   def config_for(locale \\ Localize.get_locale(), options \\ []) do
-    with {:ok, language_tag} <- Localize.validate_locale(locale) do
-      # The language is read from the canonical identifier, not the
-      # struct's (likely-subtag maximized) language field — a
-      # requested "und" must fall back to 'simple', not maximize to
-      # "en" and stem as English.
-      [language | _rest] = String.split(language_tag.canonical_locale_id, "-")
-
+    # The language is the requested one, not the struct's
+    # (likely-subtag maximized) language field — a requested "und" must
+    # fall back to 'simple', not maximize to "en" and stem as English.
+    with {:ok, language_tag} <- Localize.validate_locale(locale),
+         {:ok, {language, _script, _territory, _variants}} <-
+           LanguageTag.requested_subtags(language_tag) do
       config =
         @configs_by_language
         |> Map.get(language, @fallback_config)
@@ -102,10 +103,16 @@ defmodule Localize.Ecto.TextSearch do
     end
   end
 
-  defp restrict_to_available(config, :error), do: config
+  defp restrict_to_available(config, :error) do
+    config
+  end
 
   defp restrict_to_available(config, {:ok, available}) do
-    if config in available, do: config, else: @fallback_config
+    if config in available do
+      config
+    else
+      @fallback_config
+    end
   end
 
   @doc """

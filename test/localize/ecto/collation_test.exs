@@ -13,12 +13,11 @@ defmodule Localize.Ecto.CollationTest do
 
     test "resolves pt and pt-BR to one Portuguese collation" do
       # pt and pt-BR are equally close to pt-BR, and are the same ICU
-      # tailoring. Localize 1.10 and 1.11 choose pt-BR for both;
-      # localize 1.12 takes the first listed, pt, as it does for every
-      # other language (de-DE resolves to de).
-      {:ok, collation} = Collation.collation_for("pt-BR")
-      assert collation in ["pt-x-icu", "pt-BR-x-icu"]
-      assert Collation.collation_for("pt") == {:ok, collation}
+      # tailoring; the first listed, pt, is taken, as it is for every
+      # other language (de-DE resolves to de). Localize 1.10 and 1.11
+      # chose pt-BR-x-icu for both.
+      assert Collation.collation_for("pt-BR") == {:ok, "pt-x-icu"}
+      assert Collation.collation_for("pt") == {:ok, "pt-x-icu"}
     end
 
     test "matches a regional locale to its base language collation" do

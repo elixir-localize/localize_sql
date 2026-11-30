@@ -40,24 +40,24 @@ if Code.ensure_loaded?(Ecto.Migration) do
     alias Localize.Ecto.Collation
 
     # Tailoring options accepted by `create_collation/2`, using the
-    # same vocabulary as `Localize.Collation.Options`, and their
-    # encodings as BCP 47 -u- keyword pairs.
+    # same vocabulary as `Localize.Collation.Options`, and the values
+    # `Localize.LanguageTag` holds for them as -u- keywords.
     @strength_values %{
-      primary: "level1",
-      secondary: "level2",
-      tertiary: "level3",
-      quaternary: "level4",
-      identical: "identic"
+      primary: :primary,
+      secondary: :secondary,
+      tertiary: :tertiary,
+      quaternary: :quaternary,
+      identical: :identical
     }
 
-    @alternate_values %{shifted: "shifted", non_ignorable: "noignore"}
+    @alternate_values %{shifted: :shifted, non_ignorable: :non_ignorable}
 
-    @case_first_values %{upper: "upper", lower: "lower", false: "false"}
+    @case_first_values %{upper: :upper, lower: :lower, false: :no}
 
     # Strengths below tertiary make canonically different strings
     # compare equal, which only takes effect in PostgreSQL when the
     # collation is nondeterministic.
-    @insensitive_strengths ["level1", "level2"]
+    @insensitive_strengths [:primary, :secondary]
 
     @doc """
     Creates an ICU collation in a migration.
@@ -329,34 +329,34 @@ if Code.ensure_loaded?(Ecto.Migration) do
     defp tailoring_keywords(options) do
       strength =
         case Keyword.fetch(options, :strength) do
-          {:ok, strength} -> [{"ks", fetch_value!(@strength_values, :strength, strength)}]
+          {:ok, strength} -> [{:ks, fetch_value!(@strength_values, :strength, strength)}]
           :error -> []
         end
 
       alternate =
         case Keyword.fetch(options, :alternate) do
-          {:ok, alternate} -> [{"ka", fetch_value!(@alternate_values, :alternate, alternate)}]
+          {:ok, alternate} -> [{:ka, fetch_value!(@alternate_values, :alternate, alternate)}]
           :error -> []
         end
 
       case_first =
         case Keyword.fetch(options, :case_first) do
-          {:ok, case_first} -> [{"kf", fetch_value!(@case_first_values, :case_first, case_first)}]
+          {:ok, case_first} -> [{:kf, fetch_value!(@case_first_values, :case_first, case_first)}]
           :error -> []
         end
 
       strength ++
         alternate ++
         case_first ++
-        boolean_keyword(options, :numeric, "kn") ++
-        boolean_keyword(options, :case_level, "kc") ++
-        boolean_keyword(options, :backwards, "kb")
+        boolean_keyword(options, :numeric, :kn) ++
+        boolean_keyword(options, :case_level, :kc) ++
+        boolean_keyword(options, :backwards, :kb)
     end
 
-    defp boolean_keyword(options, key, encoded_key) do
+    defp boolean_keyword(options, key, keyword) do
       case Keyword.fetch(options, key) do
-        {:ok, true} -> [{encoded_key, "true"}]
-        {:ok, false} -> [{encoded_key, "false"}]
+        {:ok, true} -> [{keyword, :yes}]
+        {:ok, false} -> [{keyword, :no}]
         {:ok, other} -> raise ArgumentError, "#{key} must be a boolean, got #{inspect(other)}"
         :error -> []
       end
@@ -364,8 +364,8 @@ if Code.ensure_loaded?(Ecto.Migration) do
 
     defp fetch_value!(values, key, value) do
       case Map.fetch(values, value) do
-        {:ok, encoded} ->
-          encoded
+        {:ok, keyword_value} ->
+          keyword_value
 
         :error ->
           raise ArgumentError,
@@ -377,32 +377,16 @@ if Code.ensure_loaded?(Ecto.Migration) do
       language_tag
     end
 
-    # Merge the tailoring pairs into the locale's existing -u-
-    # keywords (tailoring options win) and re-validate the resulting
-    # identifier so it is canonicalized exactly as a literal locale
-    # string would be.
-    defp merge_tailoring(language_tag, pairs) do
-      existing =
-        case language_tag.locale do
-          %Localize.LanguageTag.U{} = u_extension -> Localize.LanguageTag.U.encode(u_extension)
-          _no_u_extension -> []
-        end
+    # Set each tailoring keyword on the locale's -u- keywords, where a
+    # tailoring option wins over the locale's own. The tag's canonical
+    # locale identifier then names them as a literal locale string would.
+    defp merge_tailoring(language_tag, keywords) do
+      Enum.reduce(keywords, language_tag, &put_keyword/2)
+    end
 
-      merged =
-        existing
-        |> Map.new()
-        |> Map.merge(Map.new(pairs))
-        |> Enum.sort()
-        |> Enum.map_join("-", fn {key, value} -> "#{key}-#{value}" end)
-
-      base =
-        language_tag.canonical_locale_id
-        |> String.split("-")
-        |> Enum.take_while(&(String.length(&1) > 1))
-        |> Enum.join("-")
-
-      case Localize.validate_locale(base <> "-u-" <> merged) do
-        {:ok, merged_tag} -> merged_tag
+    defp put_keyword({key, value}, language_tag) do
+      case Localize.LanguageTag.put_locale_keyword(language_tag, key, value) do
+        {:ok, language_tag} -> language_tag
         {:error, exception} -> raise exception
       end
     end
@@ -411,20 +395,13 @@ if Code.ensure_loaded?(Ecto.Migration) do
     # secondary-strength collation actually compares case/accent
     # variants as equal, so it is the default for those strengths.
     # An explicit `:deterministic` option always wins.
-    defp default_deterministic(language_tag) do
-      case language_tag.locale do
-        %Localize.LanguageTag.U{} = u_extension ->
-          u_extension
-          |> Localize.LanguageTag.U.encode()
-          |> List.keyfind("ks", 0)
-          |> case do
-            {"ks", strength} when strength in @insensitive_strengths -> false
-            _other -> true
-          end
+    defp default_deterministic(%{locale: %Localize.LanguageTag.U{ks: strength}})
+         when strength in @insensitive_strengths do
+      false
+    end
 
-        _no_u_extension ->
-          true
-      end
+    defp default_deterministic(_language_tag) do
+      true
     end
 
     defp quote_name(name, nil), do: ~s("#{name}")

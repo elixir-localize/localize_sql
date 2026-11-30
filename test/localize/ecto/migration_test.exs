@@ -36,27 +36,29 @@ defmodule Localize.Ecto.MigrationTest do
     end
 
     test "tailoring options merge into the locale and name" do
-      # Localize 1.12 leaves a -u- value `true` out of the canonical
-      # locale ('en-u-kn'), as TR35 asks; 1.10 and 1.11 keep it. Both mean
-      # the same to ICU, and PostgreSQL stores the short form for either.
-      # Pin the short form once the localize floor is ~> 1.12.
-      assert Migration.create_collation_sql("en", numeric: true) in [
-               ~s[CREATE COLLATION "en-u-kn-true-x-icu" (provider = icu, locale = 'en-u-kn')],
-               ~s[CREATE COLLATION "en-u-kn-true-x-icu" (provider = icu, locale = 'en-u-kn-true')]
-             ]
+      # The canonical locale leaves a -u- value `true` out ('en-u-kn'), as
+      # TR35 asks, while the collation name keeps it, as
+      # Localize.LanguageTag.U.encode/1 gives it. PostgreSQL stores the
+      # short form for either.
+      assert Migration.create_collation_sql("en", numeric: true) ==
+               ~s[CREATE COLLATION "en-u-kn-true-x-icu" (provider = icu, locale = 'en-u-kn')]
 
       assert Migration.create_collation_sql("und", strength: :primary) ==
                ~s[CREATE COLLATION "und-u-ks-level1-x-icu" (provider = icu, locale = 'und-u-ks-level1', deterministic = false)]
 
-      assert Migration.create_collation_sql("und", strength: :primary, case_level: true) in [
-               ~s[CREATE COLLATION "und-u-kc-true-ks-level1-x-icu" (provider = icu, locale = 'und-u-kc-ks-level1', deterministic = false)],
-               ~s[CREATE COLLATION "und-u-kc-true-ks-level1-x-icu" (provider = icu, locale = 'und-u-kc-true-ks-level1', deterministic = false)]
-             ]
+      assert Migration.create_collation_sql("und", strength: :primary, case_level: true) ==
+               ~s[CREATE COLLATION "und-u-kc-true-ks-level1-x-icu" (provider = icu, locale = 'und-u-kc-ks-level1', deterministic = false)]
 
-      assert Migration.create_collation_sql("de-u-co-phonebk", numeric: true) in [
-               ~s[CREATE COLLATION "de-u-co-phonebk-kn-true-x-icu" (provider = icu, locale = 'de-u-co-phonebk-kn')],
-               ~s[CREATE COLLATION "de-u-co-phonebk-kn-true-x-icu" (provider = icu, locale = 'de-u-co-phonebk-kn-true')]
-             ]
+      assert Migration.create_collation_sql("de-u-co-phonebk", numeric: true) ==
+               ~s[CREATE COLLATION "de-u-co-phonebk-kn-true-x-icu" (provider = icu, locale = 'de-u-co-phonebk-kn')]
+    end
+
+    test "a tailoring option wins over the locale's own keyword" do
+      assert Migration.create_collation_sql("de-u-ks-level3", strength: :secondary) ==
+               ~s[CREATE COLLATION "de-u-ks-level2-x-icu" (provider = icu, locale = 'de-u-ks-level2', deterministic = false)]
+
+      assert Migration.create_collation_sql("en-u-kn-false", numeric: true, case_first: false) ==
+               ~s[CREATE COLLATION "en-u-kf-false-kn-true-x-icu" (provider = icu, locale = 'en-u-kf-false-kn')]
     end
 
     test "tailoring options reject invalid values" do

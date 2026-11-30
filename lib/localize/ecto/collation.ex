@@ -57,8 +57,7 @@ defmodule Localize.Ecto.Collation do
   # LocaleMatcher takes it, so a collation locale in another script or
   # another language is no match and the root collation is used. Given
   # explicitly, because without a distance best_match/3 falls back to
-  # the first locale listed (af), and because its default distance is
-  # 80 on localize 1.10, which admits any other language.
+  # the first locale listed (af).
   @match_distance 49
 
   @doc """
@@ -112,7 +111,7 @@ defmodule Localize.Ecto.Collation do
     with {:ok, language_tag} <- Localize.validate_locale(locale) do
       case Keyword.fetch(options, :available) do
         {:ok, available} -> {:ok, match_collation(language_tag, available)}
-        :error -> {:ok, cached_collation(language_tag, inventory(options))}
+        :error -> cached_collation(language_tag, inventory(options))
       end
     end
   end
@@ -238,13 +237,18 @@ defmodule Localize.Ecto.Collation do
   # milliseconds, which is significant on the query-build path, so
   # resolutions against an inventory or the bundled list are cached. The
   # set of distinct locales an application resolves is bounded, and
-  # entries are written once, which suits :persistent_term.
-  defp cached_collation(
-         %LanguageTag{canonical_locale_id: canonical_locale_id} = language_tag,
-         {generation, available}
-       ) do
-    key = {__MODULE__, generation, canonical_locale_id}
+  # entries are written once, which suits :persistent_term. The key is
+  # what decides the collation: the subtags as requested (a requested
+  # "und" is the root, though its fields name English) and the
+  # collation keywords.
+  defp cached_collation(%LanguageTag{} = language_tag, {generation, available}) do
+    with {:ok, subtags} <- LanguageTag.requested_subtags(language_tag) do
+      key = {__MODULE__, generation, subtags, collation_keywords(language_tag)}
+      {:ok, cached_collation(key, language_tag, available)}
+    end
+  end
 
+  defp cached_collation(key, language_tag, available) do
     case :persistent_term.get(key, nil) do
       nil ->
         collation = match_collation(language_tag, available)
@@ -256,22 +260,13 @@ defmodule Localize.Ecto.Collation do
     end
   end
 
-  # Matching is on canonical_locale_id rather than the language tag
-  # struct: the struct fields are likely-subtag maximized, which would
-  # turn a requested "und" into its maximization "en" and lose the
-  # root-collation request. Extension sections are stripped before
-  # matching — they would perturb the language-matching distance (a
-  # requested "und-u-ks-level2" must still match the root collation)
-  # and the collation-relevant keywords are re-attached afterwards.
+  # Language matching reads the tag's subtags and treats a requested
+  # root as the root alone, so a requested "und-u-ks-level2" still
+  # matches the root collation; the collation-relevant keywords are
+  # attached to the collation name afterwards.
   defp match_collation(%LanguageTag{} = language_tag, available) do
-    base_id =
-      language_tag.canonical_locale_id
-      |> String.split("-")
-      |> Enum.take_while(&(String.length(&1) > 1))
-      |> Enum.join("-")
-
     base =
-      case LanguageTag.best_match(base_id, available, @match_distance) do
+      case LanguageTag.best_match(language_tag, available, @match_distance) do
         {:ok, locale, _distance} -> locale
         {:error, _} -> "und"
       end

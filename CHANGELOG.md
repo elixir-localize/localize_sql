@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Breaking changes
 
+* Requires localize 1.12. On it `pt` and `pt-BR` resolve to the collation `pt-x-icu`, not `pt-BR-x-icu`: the same tailoring, but an index built with the old name no longer serves `ORDER BY`, so rebuild it.
+
+* `Localize.Ecto.Migration.create_collation/2` writes a keyword whose value is `true` in its short form, `locale = 'en-u-kn'`, as PostgreSQL stores it. Collation names are unchanged.
+
 * `Localize.Ecto.Audit.collation_drift/1`, `database_collation_drift/1`, `unicode_versions/1` and `timezone_audit/1` return `{:ok, value}` or `{:error, exception}` instead of raising when the repo is not running or a query fails. `report/1` holds each check's value or its error, and `:ok?` is false when a check could not run.
 
 ### Added
