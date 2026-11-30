@@ -2,7 +2,7 @@
 
 **Status:** in progress, 2026-11-30
 
-The runtime inventory is built: `Localize.Ecto.Collation.Inventory`, a process the host lists after its repos, reads `pg_collation` and `collation_for/2` resolves against it (decided 2026-11-29: host-owned, rather than a `:repo` on every call, because the query macros resolve before any repo is involved and ash_localize calls `collation_for/2` with a locale alone). `Localize.Ecto.Audit.inventory_drift/1` reports drift between the server and the bundled list, without failing the audit task, since the task cannot see whether the application runs an inventory (2026-11-30). The `collversion` item remains.
+The runtime inventory is built: `Localize.Ecto.Collation.Inventory`, a process the host lists after its repos, reads `pg_collation` and `collation_for/2` resolves against it (decided 2026-11-29: host-owned, rather than a `:repo` on every call, because the query macros resolve before any repo is involved and ash_localize calls `collation_for/2` with a locale alone). `Localize.Ecto.Audit.inventory_drift/1` reports drift between the server and the bundled list, without failing the audit task, since the task cannot see whether the application runs an inventory (2026-11-30). The audit names every drifted collation's indexes with their schema, and the database default collation's too, with the `REINDEX` statements for each (2026-11-30). PostgreSQL's own mismatch warning reaches an Ecto application only as a notice in the query result, which Postgrex keeps and nothing logs, so the inventory logs a warning with the statements as it loads a repo (user, 2026-11-30).
 
 `localize_sql` has to stay in step with four independently versioned moving
 parts: the ICU a PostgreSQL server happens to link, the PostgreSQL major, the

@@ -35,6 +35,17 @@ defmodule Localize.Ecto.Collation.Inventory do
   inventory; select it by name with the `:collation` option of
   `Localize.Ecto.collate/2`.
 
+  ### Collation version drift
+
+  When it reads a repo, the inventory also checks whether any
+  collation's recorded version differs from the collation library the
+  server now links, as happens when an upgrade brings a newer ICU or C
+  library. Indexes built with such a collation may miss rows or admit
+  duplicates until they are rebuilt. PostgreSQL warns of this only in
+  its server log and in a notice Ecto does not log, so the inventory
+  logs a warning naming each collation and the `REINDEX` statements to
+  run. `mix localize.ecto.audit` reports the same.
+
   ### Several repos
 
   `collation_for/2` resolves against a repo's own inventory when given
@@ -55,6 +66,8 @@ defmodule Localize.Ecto.Collation.Inventory do
   """
 
   use GenServer
+
+  alias Localize.Ecto.Audit
 
   require Logger
 
@@ -328,6 +341,7 @@ defmodule Localize.Ecto.Collation.Inventory do
     case query_locales(repo) do
       {:ok, locales} ->
         :persistent_term.put(repo_key(repo), {make_ref(), locales})
+        log_collation_drift(repo)
 
         %{
           state
@@ -349,6 +363,62 @@ defmodule Localize.Ecto.Collation.Inventory do
           "using the bundled list until it can: #{Exception.message(exception)}"
       )
     end
+  end
+
+  # PostgreSQL warns of a collation version mismatch in its server log
+  # and in a notice that Postgrex keeps in the query result and Ecto
+  # never logs, so an application would otherwise not hear of it.
+  defp log_collation_drift(repo) do
+    case collation_drift(repo) do
+      {:ok, []} ->
+        :ok
+
+      {:ok, drift} ->
+        Logger.warning(collation_drift_message(repo, drift))
+
+      {:error, exception} ->
+        Logger.warning(
+          "Localize.Ecto.Collation.Inventory could not check the collation versions of " <>
+            "#{inspect(repo)}: #{Exception.message(exception)}"
+        )
+    end
+  end
+
+  defp collation_drift(repo) do
+    with {:ok, drift} <- Audit.query_collation_drift(repo),
+         {:ok, database_drift} <- Audit.query_database_collation_drift(repo) do
+      {:ok, drift ++ List.wrap(database_drift)}
+    end
+  end
+
+  defp collation_drift_message(repo, drift) do
+    collations = Enum.map(drift, &drifted_collation/1)
+    statements = Enum.flat_map(drift, &Audit.remediation_sql/1)
+
+    "#{inspect(repo)} has #{collation_count(length(drift))} whose recorded version " <>
+      "differs from the collation library its server now links: " <>
+      Enum.join(collations, "; ") <>
+      ". Indexes built with them may miss rows or admit duplicates until they are " <>
+      "rebuilt. Run:\n" <>
+      Enum.map_join(statements, "\n", &"  #{&1};")
+  end
+
+  defp collation_count(1) do
+    "1 collation"
+  end
+
+  defp collation_count(count) do
+    "#{count} collations"
+  end
+
+  defp drifted_collation(%{database: _database} = drift) do
+    "the database default #{drift.collation}, recorded #{drift.stored_version}, " <>
+      "actual #{drift.actual_version}"
+  end
+
+  defp drifted_collation(drift) do
+    "#{drift.schema}.#{drift.name}, recorded #{drift.stored_version}, " <>
+      "actual #{drift.actual_version}"
   end
 
   # The default inventory is the locales every loaded repo offers, in the

@@ -34,18 +34,63 @@ defmodule Localize.Ecto.AuditTest do
       )
 
       assert [entry] = Audit.collation_drift(TestRepo)
+      assert entry.schema == "public"
       assert entry.name == "audit_drift"
       assert entry.stored_version == "0.0"
       assert entry.actual_version != "0.0"
-      assert "audit_words_idx" in entry.indexes
+      assert entry.indexes == ["public.audit_words_idx"]
 
       assert Audit.remediation_sql(entry) == [
-               ~s[REINDEX INDEX "audit_words_idx"],
-               ~s[ALTER COLLATION "audit_drift" REFRESH VERSION]
+               "REINDEX INDEX public.audit_words_idx",
+               ~s[ALTER COLLATION "public"."audit_drift" REFRESH VERSION]
              ]
     after
       TestRepo.query!("drop table if exists audit_words", [])
       TestRepo.query!("drop collation if exists audit_drift", [])
+    end
+
+    test "qualifies each index with its schema, so same-named indexes stay apart" do
+      TestRepo.query!("create schema audit_tenant", [])
+
+      TestRepo.query!(
+        "create collation audit_tenant.audit_drift (provider = icu, locale = 'de')",
+        []
+      )
+
+      for schema <- ["public", "audit_tenant"] do
+        TestRepo.query!("create table #{schema}.audit_words (word text)", [])
+
+        TestRepo.query!(
+          ~s[create index "Audit Words" on #{schema}.audit_words ] <>
+            ~s[(word collate audit_tenant.audit_drift)],
+          []
+        )
+      end
+
+      TestRepo.query!(
+        "update pg_collation set collversion = '0.0' where collname = 'audit_drift'",
+        []
+      )
+
+      assert [entry] = Audit.collation_drift(TestRepo)
+      assert entry.schema == "audit_tenant"
+      assert entry.indexes == [~s[audit_tenant."Audit Words"], ~s[public."Audit Words"]]
+
+      assert Audit.remediation_sql(entry) == [
+               ~s[REINDEX INDEX audit_tenant."Audit Words"],
+               ~s[REINDEX INDEX public."Audit Words"],
+               ~s[ALTER COLLATION "audit_tenant"."audit_drift" REFRESH VERSION]
+             ]
+
+      # The statements run as given.
+      for sql <- Audit.remediation_sql(entry) do
+        TestRepo.query!(sql, [])
+      end
+
+      assert Audit.collation_drift(TestRepo) == []
+    after
+      TestRepo.query!("drop table if exists public.audit_words", [])
+      TestRepo.query!("drop schema if exists audit_tenant cascade", [])
     end
   end
 

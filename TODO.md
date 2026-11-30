@@ -10,13 +10,13 @@ Keeping `localize_sql` in step with the ICU a PostgreSQL server links, the Postg
 
 * [ ] **Return tagged tuples from the audit checks** — `collation_drift/1`, `database_collation_drift/1`, `unicode_versions/1` and `timezone_audit/1` call `repo.query!` and match `%{rows: ...} =` on the result, so an unreachable server raises (rule 2); changing their returns breaks the public API, so it belongs in a major release. `report/1` tests lists with `== []`, and the mix task uses keyword-form `if` and `unless`. Found 2026-11-30.
 
-* [ ] **Surface `collversion` mismatches prominently** — the only failure here with data-integrity consequences; PostgreSQL records it, the audit should make it loud and name `REINDEX`.
-
 ## Blocked
 
 * [ ] **Derive the Unicode version from Localize instead of a hand-maintained map** — Blocked on Localize exposing `unicode_version/0`, readable from the `[UCA version = ...]` line in `FractionalUCA.txt` at collation-table build time. Deletes `@cldr_unicode_versions` entirely.
 
 ## Done
+
+* [x] **Surface `collversion` mismatches prominently** — the audit's `REINDEX` statements qualify each index with its schema, database default drift lists its indexes and statements, and the Inventory logs a warning for drift as it loads a repo. 2026-11-30, unreleased (2.1.0).
 
 * [x] **Teach `Localize.Ecto.Audit` about inventory drift** — `inventory_drift/1`, in `report/1` and the mix task, compares the server's ICU collation locales with the bundled list as tags; it does not fail the task. 2026-11-30, unreleased (2.1.0).
 

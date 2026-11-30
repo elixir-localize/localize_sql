@@ -165,4 +165,36 @@ defmodule Localize.Ecto.Collation.InventoryTest do
       assert Inventory.locales() == :error
     end
   end
+
+  describe "collation version drift" do
+    test "logs nothing for a healthy database" do
+      log = capture_log(fn -> start_inventory(repo: TestRepo) end)
+      refute log =~ "recorded version differs"
+    end
+
+    test "logs each drifted collation and the statements that rebuild its indexes" do
+      TestRepo.query!("create collation inventory_drift (provider = icu, locale = 'de')", [])
+      TestRepo.query!("create table inventory_words (word text collate inventory_drift)", [])
+      TestRepo.query!("create index inventory_words_idx on inventory_words (word)", [])
+
+      # Backdate the recorded version to simulate an ICU upgrade.
+      TestRepo.query!(
+        "update pg_collation set collversion = '0.0' where collname = 'inventory_drift'",
+        []
+      )
+
+      log = capture_log(fn -> start_inventory(repo: TestRepo) end)
+
+      assert log =~ "Localize.Ecto.TestRepo has 1 collation whose recorded version differs"
+      assert log =~ "public.inventory_drift, recorded 0.0, actual "
+      assert log =~ "  REINDEX INDEX public.inventory_words_idx;"
+      assert log =~ ~s[  ALTER COLLATION "public"."inventory_drift" REFRESH VERSION;]
+
+      # The drift check does not stop the inventory loading.
+      assert {:ok, [_ | _]} = Inventory.locales(TestRepo)
+    after
+      TestRepo.query!("drop table if exists inventory_words", [])
+      TestRepo.query!("drop collation if exists inventory_drift", [])
+    end
+  end
 end

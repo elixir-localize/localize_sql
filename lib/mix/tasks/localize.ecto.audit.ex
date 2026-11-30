@@ -12,7 +12,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
 
     * ICU and libc collations whose recorded version differs from the current collation library — with the indexes that depend on them and the `REINDEX` / `ALTER COLLATION … REFRESH VERSION` statements that remediate the drift.
 
-    * Database default collation version drift.
+    * Database default collation version drift — with the indexes on text columns that have no explicit collation, and the `REINDEX` / `ALTER DATABASE … REFRESH COLLATION VERSION` statements that remediate it.
 
     * The server's PostgreSQL/Unicode/ICU versions versus the application's CLDR version.
 
@@ -99,9 +99,13 @@ if Code.ensure_loaded?(Ecto.Migration) do
     defp print_database_drift(drift) do
       Mix.shell().error(
         "  Database default collation #{drift.collation}: recorded #{drift.stored_version}, " <>
-          "actual #{drift.actual_version} — REINDEX affected indexes, then " <>
-          "ALTER DATABASE ... REFRESH COLLATION VERSION"
+          "actual #{drift.actual_version} (#{length(drift.indexes)} indexes on text columns " <>
+          "without an explicit collation)"
       )
+
+      for sql <- Audit.remediation_sql(drift) do
+        Mix.shell().info("      #{sql};")
+      end
     end
 
     defp print_unicode_versions(versions) do

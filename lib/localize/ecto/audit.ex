@@ -39,35 +39,62 @@ defmodule Localize.Ecto.Audit do
   @placeholder_zones ["Etc/Unknown"]
 
   @drifted_collations_sql """
-  SELECT c.oid::bigint, c.collname, c.collversion, pg_collation_actual_version(c.oid)
+  SELECT c.oid::bigint, n.nspname, c.collname, c.collversion, pg_collation_actual_version(c.oid)
   FROM pg_collation c
+  JOIN pg_namespace n ON n.oid = c.collnamespace
   WHERE c.collversion IS NOT NULL
     AND pg_collation_actual_version(c.oid) IS NOT NULL
     AND c.collversion <> pg_collation_actual_version(c.oid)
-  ORDER BY c.collname
+  ORDER BY c.collname, n.nspname
   """
 
+  # Index names are unique only within a schema, so each is qualified
+  # with its schema and quoted as an identifier by PostgreSQL itself.
   @dependent_indexes_sql """
-  SELECT DISTINCT cl.relname
+  SELECT DISTINCT format('%I.%I', n.nspname, cl.relname)
   FROM pg_depend d
   JOIN pg_class cl ON cl.oid = d.objid AND cl.relkind = 'i'
+  JOIN pg_namespace n ON n.oid = cl.relnamespace
   WHERE d.refclassid = 'pg_collation'::regclass AND d.refobjid = $1
-  ORDER BY cl.relname
+  ORDER BY 1
   """
 
   @database_collation_sql """
-  SELECT datcollate, datcollversion, pg_database_collation_actual_version(oid)
+  SELECT datname, datcollate, datcollversion, pg_database_collation_actual_version(oid)
   FROM pg_database
   WHERE datname = current_database()
+  """
+
+  # PostgreSQL records no dependency on the database default collation,
+  # so the indexes it orders are found from the collation of each index
+  # column instead. A comparison inside an index expression or a partial
+  # index predicate is not seen.
+  @default_collation_indexes_sql """
+  SELECT DISTINCT format('%I.%I', n.nspname, cl.relname)
+  FROM pg_index i
+  JOIN pg_class cl ON cl.oid = i.indexrelid
+  JOIN pg_namespace n ON n.oid = cl.relnamespace
+  WHERE 'default'::regcollation = ANY (i.indcollation::oid[])
+    AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+    AND n.nspname NOT LIKE 'pg\\_toast%'
+  ORDER BY 1
   """
 
   @typedoc """
   Version drift of the database default collation, or `nil` when the
   recorded version matches the collation library. The version values are
-  the opaque strings PostgreSQL stores.
+  the opaque strings PostgreSQL stores; `:indexes` are qualified with
+  their schema and quoted as SQL identifiers.
   """
   @type database_collation_drift ::
-          %{collation: term(), stored_version: term(), actual_version: term()} | nil
+          %{
+            database: String.t(),
+            collation: term(),
+            stored_version: term(),
+            actual_version: term(),
+            indexes: [String.t()]
+          }
+          | nil
 
   @typedoc """
   The server and application collation Unicode versions, and whether
@@ -121,7 +148,7 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * A list of maps with `:name`, `:stored_version`, `:actual_version` and `:indexes` (the names of indexes depending on the collation, which need reindexing). An empty list means no drift.
+  * A list of maps with `:schema` and `:name` (the collation's schema and name), `:stored_version`, `:actual_version` and `:indexes` (the indexes depending on the collation, which need reindexing, each qualified with its schema and quoted as an SQL identifier, as in `public.products_name_de`). An empty list means no drift.
 
   ### Examples
 
@@ -131,17 +158,21 @@ defmodule Localize.Ecto.Audit do
   """
   @spec collation_drift(module()) :: [map()]
   def collation_drift(repo) do
-    %{rows: rows} = repo.query!(@drifted_collations_sql, [])
+    case query_collation_drift(repo) do
+      {:ok, drift} -> drift
+      {:error, exception} -> raise exception
+    end
+  end
 
-    for [oid, name, stored, actual] <- rows do
-      %{rows: index_rows} = repo.query!(@dependent_indexes_sql, [oid])
-
-      %{
-        name: name,
-        stored_version: stored,
-        actual_version: actual,
-        indexes: List.flatten(index_rows)
-      }
+  # collation_drift/1 as a tagged tuple, for Localize.Ecto.Collation.Inventory,
+  # which must not crash on a failed query.
+  @doc false
+  @spec query_collation_drift(module()) :: {:ok, [map()]} | {:error, Exception.t()}
+  def query_collation_drift(repo) do
+    with {:ok, %{rows: rows}} <- repo.query(@drifted_collations_sql, []) do
+      rows
+      |> Enum.reduce_while({:ok, []}, &add_collation_drift(repo, &1, &2))
+      |> reverse_drift()
     end
   end
 
@@ -156,7 +187,7 @@ defmodule Localize.Ecto.Audit do
 
   ### Returns
 
-  * `nil` when the default collation version matches, or a map with `:collation`, `:stored_version` and `:actual_version`.
+  * `nil` when the default collation version matches, or a map with `:database`, `:collation`, `:stored_version`, `:actual_version` and `:indexes` — the indexes outside the system schemas with a column on the default collation, each qualified with its schema and quoted as an SQL identifier. A comparison inside an index expression or a partial index predicate also uses the default collation, but is not listed.
 
   ### Examples
 
@@ -166,24 +197,38 @@ defmodule Localize.Ecto.Audit do
   """
   @spec database_collation_drift(module()) :: database_collation_drift()
   def database_collation_drift(repo) do
-    case repo.query!(@database_collation_sql, []) do
-      %{rows: [[_collation, stored, actual]]}
-      when is_nil(stored) or is_nil(actual) or stored == actual ->
-        nil
+    case query_database_collation_drift(repo) do
+      {:ok, drift} -> drift
+      {:error, exception} -> raise exception
+    end
+  end
 
-      %{rows: [[collation, stored, actual]]} ->
-        %{collation: collation, stored_version: stored, actual_version: actual}
+  # database_collation_drift/1 as a tagged tuple, for
+  # Localize.Ecto.Collation.Inventory.
+  @doc false
+  @spec query_database_collation_drift(module()) ::
+          {:ok, database_collation_drift()} | {:error, Exception.t()}
+  def query_database_collation_drift(repo) do
+    case repo.query(@database_collation_sql, []) do
+      {:ok, %{rows: [row]}} ->
+        database_drift(repo, row)
+
+      {:ok, result} ->
+        {:error, RuntimeError.exception("unexpected pg_database result: #{inspect(result)}")}
+
+      {:error, exception} ->
+        {:error, exception}
     end
   end
 
   @doc """
-  Returns the remediation statements for one entry of `collation_drift/1`.
+  Returns the remediation statements for one entry of `collation_drift/1`, or for the result of `database_collation_drift/1`.
 
   Reindex first, then refresh the recorded version — refreshing first would hide the drift while the indexes are still stale.
 
   ### Arguments
 
-  * `drift` is one map from `collation_drift/1`.
+  * `drift` is one map from `collation_drift/1`, or the map from `database_collation_drift/1`.
 
   ### Returns
 
@@ -191,16 +236,24 @@ defmodule Localize.Ecto.Audit do
 
   ### Examples
 
-      iex> Localize.Ecto.Audit.remediation_sql(%{name: "de-x-icu", indexes: ["idx_names"], stored_version: "153.14", actual_version: "153.120"})
-      [~s[REINDEX INDEX "idx_names"], ~s[ALTER COLLATION "de-x-icu" REFRESH VERSION]]
+      iex> Localize.Ecto.Audit.remediation_sql(%{schema: "pg_catalog", name: "de-x-icu", indexes: ["public.idx_names"]})
+      ["REINDEX INDEX public.idx_names", ~s[ALTER COLLATION "pg_catalog"."de-x-icu" REFRESH VERSION]]
+
+      iex> Localize.Ecto.Audit.remediation_sql(%{database: "my_app", indexes: [~s[tenant_a."Names"]]})
+      [~s[REINDEX INDEX tenant_a."Names"], ~s[ALTER DATABASE "my_app" REFRESH COLLATION VERSION]]
 
   """
   @spec remediation_sql(map()) :: [String.t()]
   def remediation_sql(drift)
 
-  def remediation_sql(%{name: name, indexes: indexes}) do
-    reindexes = Enum.map(indexes, fn index -> ~s[REINDEX INDEX "#{index}"] end)
-    reindexes ++ [~s[ALTER COLLATION "#{name}" REFRESH VERSION]]
+  def remediation_sql(%{database: database, indexes: indexes}) do
+    reindex_sql(indexes) ++
+      ["ALTER DATABASE #{quote_identifier(database)} REFRESH COLLATION VERSION"]
+  end
+
+  def remediation_sql(%{schema: schema, name: name, indexes: indexes}) do
+    reindex_sql(indexes) ++
+      ["ALTER COLLATION #{quote_identifier(schema)}.#{quote_identifier(name)} REFRESH VERSION"]
   end
 
   @doc """
@@ -422,6 +475,61 @@ defmodule Localize.Ecto.Audit do
     |> Map.drop(Map.keys(other))
     |> Map.values()
     |> Enum.sort()
+  end
+
+  defp add_collation_drift(repo, [oid, schema, name, stored, actual], {:ok, drift}) do
+    case repo.query(@dependent_indexes_sql, [oid]) do
+      {:ok, %{rows: index_rows}} ->
+        entry = %{
+          schema: schema,
+          name: name,
+          stored_version: stored,
+          actual_version: actual,
+          indexes: List.flatten(index_rows)
+        }
+
+        {:cont, {:ok, [entry | drift]}}
+
+      {:error, _exception} = error ->
+        {:halt, error}
+    end
+  end
+
+  defp reverse_drift({:ok, drift}) do
+    {:ok, Enum.reverse(drift)}
+  end
+
+  defp reverse_drift({:error, _exception} = error) do
+    error
+  end
+
+  defp database_drift(_repo, [_database, _collation, stored, actual])
+       when is_nil(stored) or is_nil(actual) or stored == actual do
+    {:ok, nil}
+  end
+
+  defp database_drift(repo, [database, collation, stored, actual]) do
+    with {:ok, %{rows: index_rows}} <- repo.query(@default_collation_indexes_sql, []) do
+      {:ok,
+       %{
+         database: database,
+         collation: collation,
+         stored_version: stored,
+         actual_version: actual,
+         indexes: List.flatten(index_rows)
+       }}
+    end
+  end
+
+  # The indexes are already qualified and quoted by PostgreSQL.
+  defp reindex_sql(indexes) do
+    Enum.map(indexes, fn index -> "REINDEX INDEX #{index}" end)
+  end
+
+  # An SQL identifier, always quoted, with an embedded double quote
+  # doubled as PostgreSQL requires.
+  defp quote_identifier(identifier) do
+    ~s["#{String.replace(identifier, ~s["], ~s[""])}"]
   end
 
   defp optional_scalar(repo, sql) do

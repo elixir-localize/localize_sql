@@ -12,7 +12,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 * `Localize.Ecto.Audit.inventory_drift/1` and `mix localize.ecto.audit` report the ICU collation locales the server offers that the bundled list lacks, and the reverse.
 
+* `Localize.Ecto.Collation.Inventory` logs a warning, with the `REINDEX` statements to run, for each collation whose recorded version differs from the server's collation library. PostgreSQL's own warning is a notice Ecto never logs.
+
+* `Localize.Ecto.Audit.database_collation_drift/1` lists the indexes the database default collation orders, and `remediation_sql/1` and the audit task give their `REINDEX` and `ALTER DATABASE … REFRESH COLLATION VERSION` statements.
+
+### Changed
+
+* The `:indexes` of `Localize.Ecto.Audit.collation_drift/1` are qualified with their schema and quoted (`public.products_name_de`), and each entry carries the collation's `:schema`.
+
 ### Fixed
+
+* The audit's `REINDEX` statements name each index with its schema: same-named indexes in two schemas were reported as one, and an index outside the search path could not be reindexed by the statement given.
 
 * `Localize.Ecto.Collation.collation_for/2` resolves a locale with no collation in its own language and script to the root collation `und-x-icu`, never another language's: on localize 1.11, `en-Shaw` resolved to `af-x-icu`.
 
