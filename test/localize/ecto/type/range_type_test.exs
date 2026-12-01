@@ -58,23 +58,26 @@ defmodule Localize.Ecto.Type.RangeTypeTest do
 
   describe "IntegerRange load/1 normalizes PostgreSQL's canonical form" do
     test "a half-open [lower, upper) range loads inclusive" do
-      canonical = %Postgrex.Range{
-        lower: 1,
-        upper: 11,
-        lower_inclusive: true,
-        upper_inclusive: false
-      }
+      canonical =
+        struct!(Postgrex.Range,
+          lower: 1,
+          upper: 11,
+          lower_inclusive: true,
+          upper_inclusive: false
+        )
 
       assert IntegerRange.load(canonical) == {:ok, 1..10}
     end
 
     test "an unbounded range has no equivalent" do
-      assert IntegerRange.load(%Postgrex.Range{
-               lower: nil,
-               upper: 10,
-               lower_inclusive: false,
-               upper_inclusive: false
-             }) == :error
+      assert IntegerRange.load(
+               struct!(Postgrex.Range,
+                 lower: nil,
+                 upper: 10,
+                 lower_inclusive: false,
+                 upper_inclusive: false
+               )
+             ) == :error
     end
   end
 
@@ -119,12 +122,13 @@ defmodule Localize.Ecto.Type.RangeTypeTest do
 
   describe "DateRange load/1 normalizes PostgreSQL's canonical form" do
     test "a half-open [lower, upper) range loads inclusive" do
-      canonical = %Postgrex.Range{
-        lower: ~D[2024-01-01],
-        upper: ~D[2025-01-01],
-        lower_inclusive: true,
-        upper_inclusive: false
-      }
+      canonical =
+        struct!(Postgrex.Range,
+          lower: ~D[2024-01-01],
+          upper: ~D[2025-01-01],
+          lower_inclusive: true,
+          upper_inclusive: false
+        )
 
       assert DateRange.load(canonical) == {:ok, Date.range(~D[2024-01-01], ~D[2024-12-31])}
     end

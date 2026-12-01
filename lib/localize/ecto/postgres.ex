@@ -6,7 +6,7 @@ defmodule Localize.Ecto.Postgres do
   which apply a PostgreSQL `COLLATE` clause to a query expression — or
   to a comparison between two expressions — using the ICU collation
   that best matches a locale. The collation name is resolved by
-  `Localize.Ecto.Collation.resolve!/1` and emitted as a quoted
+  `Localize.Ecto.Collation.resolve_or_root/1` and emitted as a quoted
   identifier via Ecto's `identifier/1` fragment, so it is never
   interpolated into the SQL as text.
 
@@ -73,7 +73,7 @@ defmodule Localize.Ecto.Postgres do
 
   """
   defmacro collate(expression) do
-    Builder.collate(expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.collate(expression, quote(do: Localize.Ecto.Collation.resolve_or_root()))
   end
 
   @doc """
@@ -88,7 +88,9 @@ defmodule Localize.Ecto.Postgres do
   * `locale_or_options` is a `t:Localize.LanguageTag.t/0`, any locale
     identifier accepted by `Localize.validate_locale/1`, or a keyword
     list of options. A pinned expression (`^locale`) is also accepted,
-    so runtime locale values read naturally in query syntax.
+    so runtime locale values read naturally in query syntax. A locale
+    that is not valid resolves to the root collation `und-x-icu` rather
+    than raising, since a query is built on the request path.
 
   ### Options
 
@@ -97,7 +99,7 @@ defmodule Localize.Ecto.Postgres do
     `Localize.Ecto.Migration.create_collation/2` under a custom name.
 
   * Any other options are passed to
-    `Localize.Ecto.Collation.collation_for!/2`.
+    `Localize.Ecto.Collation.collation_for/2`.
 
   ### Returns
 
@@ -122,7 +124,7 @@ defmodule Localize.Ecto.Postgres do
 
     Builder.collate(
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 
@@ -185,13 +187,13 @@ defmodule Localize.Ecto.Postgres do
 
   """
   defmacro ts_match(expression, query) do
-    build_ts_match(expression, query, quote(do: Localize.Ecto.TextSearch.config_for!()))
+    build_ts_match(expression, query, quote(do: Localize.Ecto.TextSearch.resolve_or_simple()))
   end
 
   @doc """
   Locale-aware full-text search match.
 
-  Expands to `to_tsvector(config, expression) @@ websearch_to_tsquery(config, query)` where `config` is the PostgreSQL text search configuration `Localize.Ecto.TextSearch.config_for!/2` resolves for the locale — `'german'` for `"de-AT"`, `'simple'` for languages PostgreSQL has no stemmer for.
+  Expands to `to_tsvector(config, expression) @@ websearch_to_tsquery(config, query)` where `config` is the PostgreSQL text search configuration `Localize.Ecto.TextSearch.resolve_or_simple/1` resolves for the locale — `'german'` for `"de-AT"`, `'simple'` for languages PostgreSQL has no stemmer for.
 
   ### Arguments
 
@@ -199,7 +201,7 @@ defmodule Localize.Ecto.Postgres do
 
   * `query` is the user's search input, in `websearch_to_tsquery` syntax.
 
-  * `locale_or_options` is a locale accepted by `Localize.Ecto.TextSearch.config_for!/2`, or a keyword list with a `:config` option naming a text search configuration directly. A pinned expression (`^locale`) is also accepted.
+  * `locale_or_options` is a locale accepted by `Localize.Ecto.TextSearch.config_for/2`, or a keyword list with a `:config` option naming a text search configuration directly. A pinned expression (`^locale`) is also accepted. A locale that is not valid resolves to the `simple` configuration rather than raising, since a query is built on the request path.
 
   ### Returns
 
@@ -216,22 +218,7 @@ defmodule Localize.Ecto.Postgres do
   defmacro ts_match(expression, query, locale_or_options) do
     locale_or_options = Builder.unpin(locale_or_options)
 
-    resolver =
-      quote do
-        case unquote(locale_or_options) do
-          options when is_list(options) ->
-            case Keyword.pop(options, :config) do
-              {nil, options} ->
-                Localize.Ecto.TextSearch.config_for!(Localize.get_locale(), options)
-
-              {config, _options} ->
-                config
-            end
-
-          locale ->
-            Localize.Ecto.TextSearch.config_for!(locale)
-        end
-      end
+    resolver = quote(do: Localize.Ecto.TextSearch.resolve_or_simple(unquote(locale_or_options)))
 
     build_ts_match(expression, query, resolver)
   end
@@ -273,7 +260,11 @@ defmodule Localize.Ecto.Postgres do
 
   """
   defmacro lower(expression) do
-    Builder.postgres_case(:lower, expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.postgres_case(
+      :lower,
+      expression,
+      quote(do: Localize.Ecto.Collation.resolve_or_root())
+    )
   end
 
   @doc """
@@ -285,7 +276,7 @@ defmodule Localize.Ecto.Postgres do
 
   * `expression` is an Ecto query expression that evaluates to a string.
 
-  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted.
+  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted. A locale that is not valid resolves to the root collation `und-x-icu` rather than raising.
 
   ### Returns
 
@@ -305,7 +296,7 @@ defmodule Localize.Ecto.Postgres do
     Builder.postgres_case(
       :lower,
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 
@@ -331,7 +322,11 @@ defmodule Localize.Ecto.Postgres do
 
   """
   defmacro upper(expression) do
-    Builder.postgres_case(:upper, expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.postgres_case(
+      :upper,
+      expression,
+      quote(do: Localize.Ecto.Collation.resolve_or_root())
+    )
   end
 
   @doc """
@@ -343,7 +338,7 @@ defmodule Localize.Ecto.Postgres do
 
   * `expression` is an Ecto query expression that evaluates to a string.
 
-  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted.
+  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted. A locale that is not valid resolves to the root collation `und-x-icu` rather than raising.
 
   ### Returns
 
@@ -363,7 +358,7 @@ defmodule Localize.Ecto.Postgres do
     Builder.postgres_case(
       :upper,
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 
@@ -389,7 +384,11 @@ defmodule Localize.Ecto.Postgres do
 
   """
   defmacro initcap(expression) do
-    Builder.postgres_case(:initcap, expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.postgres_case(
+      :initcap,
+      expression,
+      quote(do: Localize.Ecto.Collation.resolve_or_root())
+    )
   end
 
   @doc """
@@ -401,7 +400,7 @@ defmodule Localize.Ecto.Postgres do
 
   * `expression` is an Ecto query expression that evaluates to a string.
 
-  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted.
+  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted. A locale that is not valid resolves to the root collation `und-x-icu` rather than raising.
 
   ### Returns
 
@@ -421,7 +420,7 @@ defmodule Localize.Ecto.Postgres do
     Builder.postgres_case(
       :initcap,
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 end

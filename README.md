@@ -2,6 +2,46 @@
 
 SQL database support for [Localize](https://hexdocs.pm/localize) and [Ecto](https://hexdocs.pm/ecto), in two parts: **locale-aware ICU collation** for query ordering, and **Ecto types** that store every Localize and relevant Elixir data type — money and units of measure with database-side aggregates, currencies, locales, territories, ranges, durations and more.
 
+## Features
+
+* **Locale-aware collation** — `collate/1,2` resolves a locale to the best matching ICU collation by CLDR language matching and applies it with a `COLLATE` clause, on PostgreSQL and on SQLite.
+
+* **Collation tailoring in migrations** — `Localize.Ecto.Migration.create_collation/2` creates collation types such as German phonebook order and tailorings such as natural sort or case-insensitive comparison, and `collated/2` builds a matching index.
+
+* **Locale-aware search and case mapping** — `ts_match/2,3` picks the PostgreSQL text search configuration for a locale, and `lower/2`, `upper/2` and `initcap/2` map case by the locale's rules.
+
+* **Collation inventory** — `Localize.Ecto.Collation.Inventory` resolves against the ICU collations the server itself offers rather than the bundled snapshot.
+
+* **Operational audit** — `mix localize.ecto.audit` reports collation version drift with its `REINDEX` remediation, and compares the server's Unicode, ICU and time zone inventories with the application's.
+
+* **Ecto types** — currencies, language tags, MF2 messages, territories, scripts, IANA time zones, units of measure, integer and date ranges, and durations.
+
+* **Database-side aggregates** — tagged-decimal composite types for units of measure (and money, through `ex_money_sql`) with `sum`, `avg`, `min` and `max` aggregates and `+`/`-` operators that refuse to mix tags.
+
+* **SQLite support** — the `localize_icu` loadable extension registers the same ICU collations under the same names, so a query sorts identically on either database.
+
+## Supported Elixir and OTP versions
+
+Localize SQL requires **Elixir 1.17+** and **Erlang/OTP 26+**.
+
+On OTP 26, also add `{:json_polyfill, "~> 0.2 or ~> 1.0"}` to your dependencies. It provides the OTP 27+ `:json` module that Localize uses. OTP 27 and later need no extra dependency.
+
+## Installation
+
+Add `localize_sql` to your dependencies:
+
+```elixir
+def deps do
+  [
+    {:localize_sql, "~> 2.1"}
+  ]
+end
+```
+
+`postgrex` and `ecto_sql` are optional dependencies of `localize_sql`: add them for PostgreSQL. The SQLite extension is an opt-in build, described in [SQLite](#sqlite) below.
+
+## Quick start
+
 The first part resolves a Localize language tag to the best matching ICU collation and applies it with a `COLLATE` clause, so query results sort and compare according to the conventions of the user's locale:
 
 ```elixir
@@ -23,7 +63,7 @@ from p in Product, order_by: collate(p.name, collation: "german_phonebook")
 
 The examples above are PostgreSQL. `Localize.Ecto` exposes the PostgreSQL macros directly; for SQLite, import [Localize.Ecto.SQLite3](https://hexdocs.pm/localize_sql/Localize.Ecto.SQLite3.html) instead — see [SQLite](#sqlite) below.
 
-Locale resolution uses the [CLDR Language Matching](https://www.unicode.org/reports/tr35/tr35.html#LanguageMatching) algorithm, so any valid locale finds its best available collation — `"zh-TW"` resolves to `zh-Hant-x-icu`, `"de-DE"` to `de-x-icu`, and an unknown locale falls back gracefully. Locales that carry a BCP 47 collation type, such as `de-u-co-phonebk` (German phonebook order), resolve to collations you create once in a migration with [Localize.Ecto.Migration.create_collation/2](https://hexdocs.pm/localize_sql/Localize.Ecto.Migration.html#create_collation/2).
+Locale resolution uses the [CLDR Language Matching](https://www.unicode.org/reports/tr35/tr35.html#LanguageMatching) algorithm, so any valid locale finds its best available collation — `"zh-TW"` resolves to `zh-Hant-x-icu`, `"de-DE"` to `de-x-icu`, and a locale with no collation in its own language and script falls back to the root collation `und-x-icu`. Locales that carry a BCP 47 collation type, such as `de-u-co-phonebk` (German phonebook order), resolve to collations you create once in a migration with [Localize.Ecto.Migration.create_collation/2](https://hexdocs.pm/localize_sql/Localize.Ecto.Migration.html#create_collation/2).
 
 ## Beyond ordering
 
@@ -52,19 +92,22 @@ from e in Event, select: at_time_zone(e.starts_at, "Australia/Sydney")
 
 The [audit task](https://hexdocs.pm/localize_sql/Mix.Tasks.Localize.Ecto.Audit.html) reports collation version drift after PostgreSQL/ICU upgrades — with the `REINDEX` and `ALTER COLLATION … REFRESH VERSION` remediation for every dependent index — and compares the server's Unicode, ICU and time zone inventories against the application's:
 
-```console
-$ mix localize.ecto.audit
+```bash
+mix localize.ecto.audit
+```
+
+```text
 Audit for MyApp.Repo
   Collation versions: no drift
   Database default collation: no drift
   Server: PostgreSQL 18.6 (Homebrew), Unicode 16.0, ICU Unicode 17.0
-  Application: CLDR 49.0.0, Unicode 18.0
+  Application: CLDR 49.0.0, Unicode 18.0.0
   The server's ICU Unicode version differs from the application's — Elixir-side and SQL-side collation may order edge cases differently
   Collation inventory: 25 server collations the bundled list lacks, resolved to a broader collation unless the application runs Localize.Ecto.Collation.Inventory: ba, ba-RU, bua, …
   Time zones: all application zones known to the server (100 server-only zones)
 ```
 
-A server reports two Unicode versions and they are allowed to differ: the first is the version PostgreSQL itself was built against, which governs the builtin collations and case conversion, and the second belongs to the ICU library it links, which governs every `…-x-icu` collation. A PostgreSQL 18.6 build linked against ICU 78 reports 16.0 and 17.0 respectively. The application's figure is the Unicode version behind the CLDR release Localize bundles — CLDR 49 is Unicode 18.0 — and it is the ICU number it is compared against, since that is the side that decides how `COLLATE "de-x-icu"` orders a query. Those two differ by one version in the run above, so the audit prints a warning; the task still succeeds, because a Unicode gap is information rather than a fault.
+A server reports two Unicode versions and they are allowed to differ: the first is the version PostgreSQL itself was built against, which governs the builtin collations and case conversion, and the second belongs to the ICU library it links, which governs every `…-x-icu` collation. A PostgreSQL 18.6 build linked against ICU 78 reports 16.0 and 17.0 respectively. The application's figure is the Unicode version of the collation data Localize bundles, from `Localize.Collation.unicode_version/0` — 18.0.0 for CLDR 49 — and it is the ICU number it is compared against, since that is the side that decides how `COLLATE "de-x-icu"` orders a query. Those two differ by one version in the run above, so the audit prints a warning; the task still succeeds, because a Unicode gap is information rather than a fault.
 
 When they do diverge the audit says so, and the consequence is confined to characters added or re-weighted between the two Unicode versions; ordinary text orders identically on both sides. A gap in either direction is normal — CLDR and the ICU a server is built against advance on separate schedules — so treat the warning as information about which edge cases may differ, not as a fault to fix.
 
@@ -125,18 +168,6 @@ The same machinery, [Localize.Ecto.TaggedDecimal](https://hexdocs.pm/localize_sq
 | Duration | `Localize.Duration.Ecto.Type` and `Localize.Ecto.Type.Duration` | interval |
 
 The composite, range and duration types map to PostgreSQL types (via `postgrex`) and light up only when it is present; the text and `jsonb` types work on any Ecto adapter.
-
-## Installation
-
-Add `localize_sql` to your dependencies:
-
-```elixir
-def deps do
-  [
-    {:localize_sql, "~> 2.1"}
-  ]
-end
-```
 
 ## SQLite
 
@@ -202,7 +233,7 @@ create index("products", [collated(:name, "de")])
 
 If a PostgreSQL upgrade links a newer ICU library whose collation data changed — uncommon, but it happens — PostgreSQL warns of a collation version mismatch and indexes built with that collation must be reindexed. Nondeterministic collations carry an additional performance penalty. See the [PostgreSQL collation documentation](https://www.postgresql.org/docs/current/collation.html) for the details of collation selection, index compatibility, and the trade-offs between providers.
 
-## Guides
+## Documentation
 
 * [Using Localize SQL](https://hexdocs.pm/localize_sql/using_localize_sql.html) — the `collate/1,2` macros, locale resolution, and migrations.
 
@@ -210,8 +241,10 @@ If a PostgreSQL upgrade links a newer ICU library whose collation data changed �
 
 * [Collations in SQLite](https://hexdocs.pm/localize_sql/collations_in_sqlite.html) — the `localize_icu` extension, on-demand collation registration, and the trade-offs of indexing with an ICU collation.
 
+* [Changelog](https://hexdocs.pm/localize_sql/changelog.html) — release history.
+
+Full API documentation is available on [HexDocs](https://hexdocs.pm/localize_sql).
+
 ## License
 
-Copyright 2026 Kip Cole
-
-Licensed under the Apache License, Version 2.0. See [LICENSE](https://github.com/elixir-localize/localize_sql/blob/v2.1.0/LICENSE.md).
+Localize SQL is released under the Apache License 2.0, and the SQLite headers it includes are in the public domain; see [LICENSE.md](https://github.com/elixir-localize/localize_sql/blob/v2.1.0/LICENSE.md).

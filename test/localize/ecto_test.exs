@@ -105,10 +105,10 @@ defmodule Localize.EctoTest do
       assert to_sql(query) =~ ~s[SELECT p0."name" < p0."brand" COLLATE "de-x-icu"]
     end
 
-    test "raises for an invalid locale when the query is built" do
-      assert_raise Localize.InvalidLocaleError, fn ->
-        from p in "products", order_by: collate(p.name, "zzzz"), select: p.name
-      end
+    test "resolves an invalid locale to the root collation when the query is built" do
+      query = from p in "products", order_by: collate(p.name, "zzzz"), select: p.name
+
+      assert to_sql(query) =~ ~s[COLLATE "und-x-icu"]
     end
   end
 
@@ -152,6 +152,20 @@ defmodule Localize.EctoTest do
       query = from p in "products", select: at_time_zone(p.inserted_at, ^zone)
 
       assert to_sql(query) =~ "AT TIME ZONE"
+    end
+  end
+
+  describe "a locale that is not valid" do
+    test "resolves to the root collation and the simple configuration" do
+      for locale <- [nil, "", :"", "xx-INVALID!", %{"locale" => "en"}] do
+        collated = from p in "products", order_by: collate(p.name, ^locale), select: p.name
+        lowered = from p in "products", select: lower(p.name, ^locale)
+        searched = from p in "products", where: ts_match(p.body, "chair", ^locale), select: p.id
+
+        assert to_sql(collated) =~ ~s[COLLATE "und-x-icu"], inspect(locale)
+        assert to_sql(lowered) =~ ~s[lower(p0."name" COLLATE "und-x-icu")], inspect(locale)
+        assert to_sql(searched) =~ "to_tsvector", inspect(locale)
+      end
     end
   end
 end

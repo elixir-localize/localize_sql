@@ -10,6 +10,8 @@ defmodule Localize.Ecto.Type.TimeZone do
 
   The canonicalization is also available directly via `canonicalize/1` and `canonicalize!/1` — the latter is used by the `Localize.Ecto.at_time_zone/2` query helper to reject unknown zones before they reach the server.
 
+  The alias-to-canonical map behind them is built from the CLDR zone inventory the first time it is needed and kept in `:persistent_term`. It is written once, its size is fixed by the inventory, and it is not a process, so there is nothing to supervise.
+
   """
 
   use Ecto.Type
@@ -123,21 +125,21 @@ defmodule Localize.Ecto.Type.TimeZone do
   # alias maps to it. Built once and cached — the inventory is fixed
   # for the life of the release.
   defp canonical_map do
-    case :persistent_term.get(@canonical_key, nil) do
-      nil ->
-        map =
-          for {_short_zone, %{aliases: [canonical | _rest] = aliases}} <-
-                Localize.DateTime.Timezone.timezones(),
-              alias_name <- aliases,
-              into: %{} do
-            {alias_name, canonical}
-          end
+    cached = :persistent_term.get(@canonical_key, nil)
 
-        :persistent_term.put(@canonical_key, map)
-        map
+    if is_nil(cached) do
+      map =
+        for {_short_zone, %{aliases: [canonical | _rest] = aliases}} <-
+              Localize.DateTime.Timezone.timezones(),
+            alias_name <- aliases,
+            into: %{} do
+          {alias_name, canonical}
+        end
 
-      map ->
-        map
+      :persistent_term.put(@canonical_key, map)
+      map
+    else
+      cached
     end
   end
 end

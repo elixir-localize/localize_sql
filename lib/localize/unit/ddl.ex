@@ -124,7 +124,11 @@ defmodule Localize.Unit.DDL do
   @spec drop_cldr_unit(db_type()) :: String.t()
   def drop_cldr_unit(db_type \\ :postgres) do
     ensure_postgres!(db_type)
-    join(@specs |> Enum.reverse() |> Enum.map(&DDL.drop_type/1))
+
+    @specs
+    |> Enum.reverse()
+    |> Enum.map(&DDL.drop_type/1)
+    |> join()
   end
 
   @doc """
@@ -240,7 +244,9 @@ defmodule Localize.Unit.DDL do
   @spec execute_each(String.t()) :: String.t()
   defdelegate execute_each(sql), to: DDL
 
-  defp ensure_postgres!(:postgres), do: :ok
+  defp ensure_postgres!(:postgres) do
+    :ok
+  end
 
   defp ensure_postgres!(db_type) do
     raise ArgumentError,

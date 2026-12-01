@@ -189,7 +189,12 @@ if Code.ensure_loaded?(Ecto.Migration) do
 
       elements =
         Enum.map_join(scope ++ [column], ", ", fn element ->
-          operator = if element == column, do: "&&", else: "="
+          operator =
+            if element == column do
+              "&&"
+            else
+              "="
+            end
 
           ~s|#{quote_identifier(element)} WITH #{operator}|
         end)
@@ -198,10 +203,13 @@ if Code.ensure_loaded?(Ecto.Migration) do
       # predicate, so a partial constraint carries its WHERE clause in
       # the same expression — which is where PostgreSQL's grammar puts
       # it anyway.
+      where = Keyword.get(options, :where)
+
       exclude =
-        case Keyword.get(options, :where) do
-          nil -> "gist (#{elements})"
-          where -> "gist (#{elements}) WHERE (#{where})"
+        if is_nil(where) do
+          "gist (#{elements})"
+        else
+          "gist (#{elements}) WHERE (#{where})"
         end
 
       Ecto.Migration.constraint(table, name, exclude: exclude)

@@ -56,10 +56,23 @@ defmodule Localize.Ecto.Builder do
   # expression, not as a query expression, so a pin is not required.
   # Accept one anyway since pinning runtime values is idiomatic inside
   # Ecto queries.
-  def unpin({:^, _meta, [expression]}), do: expression
-  def unpin(expression), do: expression
+  def unpin({:^, _meta, [expression]}) do
+    expression
+  end
 
-  defp sql_operator(:==), do: "="
-  defp sql_operator(:!=), do: "<>"
-  defp sql_operator(operator), do: Atom.to_string(operator)
+  def unpin(expression) do
+    expression
+  end
+
+  defp sql_operator(:==) do
+    "="
+  end
+
+  defp sql_operator(:!=) do
+    "<>"
+  end
+
+  defp sql_operator(operator) do
+    Atom.to_string(operator)
+  end
 end

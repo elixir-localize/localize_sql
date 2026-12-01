@@ -23,7 +23,7 @@ On SQLite, import `Localize.Ecto.SQLite3` instead, and load the `localize_icu` e
 from p in Product, order_by: collate(p.name, "sv"), select: p.name
 ```
 
-The generated SQL orders by `p0."name" COLLATE "sv-x-icu"`. The collation name is emitted through Ecto's `literal/1` fragment, so it is always a quoted identifier and never interpolated text.
+The generated SQL orders by `p0."name" COLLATE "sv-x-icu"`. The collation name is emitted through Ecto's `identifier/1` fragment, so it is always a quoted identifier and never interpolated text.
 
 `collate/1` does the same using the current locale, read from `Localize.get_locale/0` at the time the query is built:
 
@@ -40,7 +40,7 @@ def sorted_products(locale) do
 end
 ```
 
-An invalid locale raises when the query is built, not when it runs.
+A query is often built from a locale the request supplied, so the macros never raise: a locale that is not valid resolves to the root collation `und-x-icu`, and in `ts_match/2,3` to the `simple` text search configuration. To refuse such a locale instead, validate it first with `Localize.validate_locale/1`, or call `Localize.Ecto.Collation.collation_for/2`, which returns `{:error, exception}` for it.
 
 ## Collating a comparison
 
@@ -72,7 +72,7 @@ iex> Localize.Ecto.Collation.collation_for!("und")
 
 Two things are worth noting about these results. First, a match to a broader locale — `de-DE` matching `de`, or `zh-TW` matching `zh-Hant` — selects an identical collator, because CLDR collation tailorings are defined per language and script, never per territory. Second, `und` (the undetermined locale) resolves to `und-x-icu`, the ICU root collation, which is also the fallback for a locale with no collation in its own language and script, such as `en-Shaw`: another language's ordering is never used in its place.
 
-Resolutions are cached, so the cost of matching is paid once per distinct locale.
+Resolutions of the locales in the collation list, and of the forms that resolve to them such as `zh-TW`, are cached, so the cost of matching is paid once for each; the cache is bounded by the list, not by the locales callers ask for. The `Localize.Ecto.Collation` moduledoc describes it.
 
 ## Using a collation name directly
 

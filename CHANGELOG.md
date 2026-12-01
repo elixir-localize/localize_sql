@@ -40,6 +40,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 * `Localize.LanguageTag.Ecto.Type.cast/1` validates a language tag, so a tag from `Localize.LanguageTag.new/1` casts to the tag `Localize.validate_locale/1` returns.
 
+* The query macros resolve a locale that is not valid to the root collation `und-x-icu`, and `ts_match/2,3` to `simple`, instead of raising while the query is built. The new `Localize.Ecto.Collation.resolve_or_root/1` and `Localize.Ecto.TextSearch.resolve_or_simple/1` do the resolving.
+
+* The collation resolution cache is bounded by the collation list, so locales a caller supplies no longer add entries without limit; `config :localize_sql, :cache_collation_resolutions, false` turns it off.
+
 ## [2.0.0] — 2026-11-26
 
 ### Breaking changes
@@ -72,7 +76,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 * The unit types cast a float value rather than raising, and their `load/1`, like `Localize.Ecto.Type.TimeZone.load/1`, returns `:error` for a stored value of another shape rather than raising.
 
-## [1.1.0] - 2026-10-24
+## [1.1.0] — 2026-10-24
 
 ### Changed
 
@@ -86,17 +90,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 * The time zone audit no longer reports CLDR's `Etc/Unknown` placeholder as unknown to the server, which made the audit fail on every server.
 
-## [1.0.1] - 2026-08-11
-
-### Fixed
-
-* The CLDR-to-Unicode version table behind `Localize.Ecto.Audit.unicode_versions/1` recorded CLDR 48 as Unicode 16.0 and CLDR 49 as 17.0; the correct values are 17.0 and 18.0. `mix localize.ecto.audit` no longer reports spurious drift against a PostgreSQL 18 server linked against ICU 77, which is also Unicode 17.
+## [1.0.1] — 2026-08-11
 
 ### Changed
 
 * The collation guide now recommends the builtin providers over `C.UTF-8` as a version ladder — `PG_UNICODE_FAST` on PostgreSQL 18+, `PG_C_UTF8` on 17, `C` earlier — and documents their equivalence to Elixir's own string ordering. `PG_UNICODE_FAST` keeps the prefix-`LIKE` index optimization that ICU collations forgo.
 
-## [1.0.0] - 2026-07-31
+### Fixed
+
+* The CLDR-to-Unicode version table behind `Localize.Ecto.Audit.unicode_versions/1` recorded CLDR 48 as Unicode 16.0 and CLDR 49 as 17.0; the correct values are 17.0 and 18.0. `mix localize.ecto.audit` no longer reports spurious drift against a PostgreSQL 18 server linked against ICU 77, which is also Unicode 17.
+
+
+## [1.0.0] — 2026-07-31
 
 Renamed from `localize_ecto` to **`localize_sql`** — the package is about SQL databases (collations, serialization, migrations), not Ecto in general, which can be used without a database. The `Localize.Ecto.*` module namespace and the `mix localize.ecto.audit` task are unchanged; the app, config key (`:localize_sql`), env var (`LOCALIZE_SQL_SQLITE_ICU`) and `priv/localize_sql/` path are renamed.
 
@@ -114,19 +119,22 @@ Renamed from `localize_ecto` to **`localize_sql`** — the package is about SQL 
 
 * `Localize.Ecto.Migration.Generator` renders and writes migrations for the SQL-generating mix tasks.
 
-### Fixed
-
-* `Localize.UnitWithUsage.Ecto.Composite.Type.cast/1` now accepts a string-keyed map with no `"usage"` key, casting it as a unit without a usage. Only the atom-keyed form tolerated the key's absence, so an HTML form — which submits string keys — could not cast a unit unless it also submitted a usage.
-
 ### Changed
 
 * Requires `localize ~> 1.0`. `postgrex` is an optional dependency; the range, duration and tagged-decimal composite types compile only when it is present, so a SQLite-only or collation-only consumer carries nothing extra.
 
 * The `localize_units_sql` package is superseded — its unit serialization is folded in here, and its `sum`-only aggregates are replaced by `sum`, `min`, `max` and `avg` for both `cldr_unit` and `cldr_unit_with_usage`.
 
-## [1.0.0-rc.0] - 2026-07-28
+### Fixed
+
+* `Localize.UnitWithUsage.Ecto.Composite.Type.cast/1` now accepts a string-keyed map with no `"usage"` key, casting it as a unit without a usage. Only the atom-keyed form tolerated the key's absence, so an HTML form — which submits string keys — could not cast a unit unless it also submitted a usage.
+
+
+## [1.0.0-rc.0] — 2026-07-28
 
 The 1.0 release candidate. `localize_ecto` now supports SQLite as well as PostgreSQL, with the same locale resolving to the same collation on both.
+
+SQLite compares canonically equivalent strings (the NFC and NFD forms of `café`) as equal where PostgreSQL, using deterministic collations, compares them as unequal. Ordering agrees on both; normalizing on write removes the difference.
 
 ### Added
 
@@ -138,17 +146,13 @@ The 1.0 release candidate. `localize_ecto` now supports SQLite as well as Postgr
 
 * `Localize.Ecto.Postgres` names the PostgreSQL macros explicitly, alongside the new SQLite module.
 
-### Notes
-
-* SQLite compares canonically equivalent strings (the NFC and NFD forms of `café`) as equal where PostgreSQL, using deterministic collations, compares them as unequal. Ordering agrees on both; normalizing on write removes the difference.
-
 ### Changed
 
 * The SQLite extension is an opt-in build (`config :localize_ecto, :sqlite_icu, true`, or `LOCALIZE_ECTO_SQLITE_ICU=true`). Without it the package stays pure Elixir and PostgreSQL users are unaffected.
 
 * Query macros emit Ecto's `identifier/1` rather than the deprecated `literal/1`. The generated SQL is unchanged.
 
-## [0.3.0] - 2026-07-23
+## [0.3.0] — 2026-07-23
 
 ### Added
 
@@ -168,13 +172,13 @@ The 1.0 release candidate. `localize_ecto` now supports SQLite as well as Postgr
 
 * Requires Localize `~> 1.0-rc.1` for the CLDR time zone inventory.
 
-## [0.2.0] - 2026-07-23
+## [0.2.0] — 2026-07-23
 
-### Changes
+### Changed
 
 * Requires Localize `~> 1.0-rc`
 
-## [0.1.0] - 2026-07-17
+## [0.1.0] — 2026-07-17
 
 Initial release.
 

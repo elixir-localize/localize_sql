@@ -97,12 +97,12 @@ if Code.ensure_loaded?(Postgrex.Range) do
 
     def dump(%Range{first: first, last: last, step: 1}) when first <= last do
       {:ok,
-       %Postgrex.Range{
+       struct!(Postgrex.Range,
          lower: first,
          upper: last,
          lower_inclusive: true,
          upper_inclusive: true
-       }}
+       )}
     end
 
     def dump(_range) do

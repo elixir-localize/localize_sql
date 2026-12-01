@@ -22,7 +22,7 @@ iex> Enum.sort(["a", "B", "ä", "Z", "_", "ß", "é"])
 ```
 
 ```sql
-SELECT v FROM t ORDER BY v COLLATE "PG_UNICODE_FAST";
+SELECT v FROM t ORDER BY v COLLATE pg_unicode_fast;
 -- B, Z, _, a, ß, ä, é
 ```
 
@@ -34,7 +34,7 @@ The choice between the three defaults is therefore entirely about case conversio
 |---|---|---|---|---|
 | `upper('ß')` | `ß` | `ß` | `SS` | `SS` |
 | `upper('ﬁ')` | `ﬁ` | `ﬁ` | `FI` | `FI` |
-| `lower('ΑΣ')` | `ΑΣ` | `ασ` | `ας` | `ας` |
+| `lower('ΑΣ')` | `ΑΣ` | `ασ` | `ας` | `ασ` (`ας` with `:greek`) |
 
 Full case mapping has two consequences worth knowing before adopting it. `upper/1` can make a string longer, so a `varchar(n)` column sized against its input may overflow — `upper('ßßß')` is six characters, not three. And case conversion stops round-tripping: `lower(upper('ß'))` is `'ss'`, not `'ß'`. If you are using `upper/1` to compare case-insensitively, prefer a case-insensitive ICU collation for that comparison instead; that is what this library provides.
 

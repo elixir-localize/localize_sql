@@ -398,7 +398,11 @@ defmodule Localize.Ecto.TaggedDecimal.DDL do
       end
 
     argument_types =
-      if operator == :negate, do: [spec.type_name], else: [spec.type_name, spec.type_name]
+      if operator == :negate do
+        [spec.type_name]
+      else
+        [spec.type_name, spec.type_name]
+      end
 
     join([
       "DROP OPERATOR IF EXISTS #{symbol} (#{arguments});",
@@ -429,7 +433,13 @@ defmodule Localize.Ecto.TaggedDecimal.DDL do
   @spec execute(String.t(), String.t()) :: String.t()
   def execute(sql, append \\ "") do
     sql = String.trim_trailing(sql, "\n")
-    append = if append == "", do: "", else: " " <> append
+
+    append =
+      if append == "" do
+        ""
+      else
+        " " <> append
+      end
 
     if String.contains?(sql, "\n") do
       "execute \"\"\"\n" <> sql <> "\n\"\"\"" <> append
@@ -462,7 +472,10 @@ defmodule Localize.Ecto.TaggedDecimal.DDL do
       ...>   function_prefix: "unit", tag_description: "unit name"
       ...> )
       iex> sql = Localize.Ecto.TaggedDecimal.DDL.drop_sum_function(spec)
-      iex> Localize.Ecto.TaggedDecimal.DDL.execute_each(sql) |> String.split("\\n") |> length()
+      iex> sql
+      ...> |> Localize.Ecto.TaggedDecimal.DDL.execute_each()
+      ...> |> String.split("\\n")
+      ...> |> length()
       3
 
   """
@@ -709,7 +722,7 @@ defmodule Localize.Ecto.TaggedDecimal.DDL do
   defp binary_operator_function(spec, operator, function_name) do
     left = "#{spec.argument_name}_1"
     right = "#{spec.argument_name}_2"
-    arithmetic = if operator == :add, do: "+", else: "-"
+    arithmetic = operator_symbol(operator)
     extra = extra_declarations(spec)
 
     """
@@ -738,7 +751,13 @@ defmodule Localize.Ecto.TaggedDecimal.DDL do
 
   defp binary_operator(spec, operator, function_name) do
     symbol = operator_symbol(operator)
-    commutator = if operator == :add, do: ",\n    commutator = +", else: ""
+
+    commutator =
+      if operator == :add do
+        ",\n    commutator = +"
+      else
+        ""
+      end
 
     """
     CREATE OPERATOR #{symbol} (
@@ -804,8 +823,13 @@ defmodule Localize.Ecto.TaggedDecimal.DDL do
     Enum.join(leading ++ Enum.map(spec.extra_fields, fn {name, _type} -> name end), ", ")
   end
 
-  defp operator_symbol(:add), do: "+"
-  defp operator_symbol(_operator), do: "-"
+  defp operator_symbol(:add) do
+    "+"
+  end
+
+  defp operator_symbol(_operator) do
+    "-"
+  end
 
   defp raise_operator_mismatch(spec, operator, tag_variable) do
     plural = spec.tag_description_plural

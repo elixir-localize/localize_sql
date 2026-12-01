@@ -19,6 +19,13 @@ defmodule Localize.Ecto.PostgresTest do
     IO.iodata_to_binary(Ecto.Adapters.Postgres.Connection.all(query))
   end
 
+  defp cast_params(query) do
+    {_query, cast_params, _dump_params} =
+      Ecto.Adapter.Queryable.plan_query(:all, Ecto.Adapters.Postgres, query)
+
+    cast_params
+  end
+
   describe "collate/1,2" do
     test "collate/1 resolves the current locale" do
       query = from p in "products", order_by: collate(p.name), select: p.name
@@ -143,10 +150,39 @@ defmodule Localize.Ecto.PostgresTest do
       assert to_sql(query) =~ "to_tsvector"
     end
 
-    # A pinned locale is deliberately not tested here: for a literal
-    # binary the compiler can prove the macro's is_list/1 branch dead
-    # and warns. The pin itself goes through Builder.unpin/1, which the
-    # collate/2 pinned-locale test above already covers.
+    test "ts_match/3 accepts a pinned runtime locale" do
+      locale = "de-AT"
+      query = from p in "products", where: ts_match(p.description, "stuhl", ^locale), select: p.id
+
+      assert cast_params(query) == ["german", "german"]
+    end
+  end
+
+  describe "a locale that is not valid" do
+    # A query is built on the request path, often from a locale the
+    # request supplied, so the macros fall back rather than raise.
+    test "collate/2 and the case functions resolve it to the root collation" do
+      for locale <- [nil, "", :"", "xx-INVALID!", %{"locale" => "en"}] do
+        collated = from p in "products", order_by: collate(p.name, ^locale), select: p.name
+        lowered = from p in "products", select: lower(p.name, ^locale)
+        uppered = from p in "products", select: upper(p.name, ^locale)
+        capitalized = from p in "products", select: initcap(p.name, ^locale)
+
+        assert to_sql(collated) =~ ~s[COLLATE "und-x-icu"], inspect(locale)
+        assert to_sql(lowered) =~ ~s[lower(p0."name" COLLATE "und-x-icu")], inspect(locale)
+        assert to_sql(uppered) =~ ~s[upper(p0."name" COLLATE "und-x-icu")], inspect(locale)
+        assert to_sql(capitalized) =~ ~s[initcap(p0."name" COLLATE "und-x-icu")], inspect(locale)
+      end
+    end
+
+    test "ts_match/3 resolves it to the simple configuration" do
+      for locale <- [nil, "", :"", "xx-INVALID!", %{"locale" => "en"}] do
+        query =
+          from p in "products", where: ts_match(p.description, "chair", ^locale), select: p.id
+
+        assert cast_params(query) == ["simple", "simple"], inspect(locale)
+      end
+    end
   end
 
   describe "parity with Localize.Ecto" do

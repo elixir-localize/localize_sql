@@ -19,7 +19,8 @@ defmodule Localize.Currency.Ecto.TypeTest do
     end
 
     test "casts a currency struct to its code" do
-      assert Type.cast(%Localize.Currency{code: :EUR}) == {:ok, :EUR}
+      {:ok, euro} = Localize.Currency.currency_for_code(:EUR)
+      assert Type.cast(euro) == {:ok, :EUR}
     end
 
     test "casts nil" do
@@ -41,7 +42,8 @@ defmodule Localize.Currency.Ecto.TypeTest do
     end
 
     test "dumps a currency struct" do
-      assert Type.dump(%Localize.Currency{code: :JPY}) == {:ok, "JPY"}
+      {:ok, yen} = Localize.Currency.currency_for_code(:JPY)
+      assert Type.dump(yen) == {:ok, "JPY"}
     end
 
     test "dumps nil" do

@@ -152,6 +152,11 @@ defmodule Localize.Ecto.Collation.Inventory do
   * `{:error, reason}` if the options are not valid or an inventory is
     already running.
 
+  ### Examples
+
+      Localize.Ecto.Collation.Inventory.start_link(repo: MyApp.Repo)
+      #=> {:ok, #PID<0.312.0>}
+
   """
   @spec start_link(Keyword.t()) :: GenServer.on_start()
   def start_link(options) do

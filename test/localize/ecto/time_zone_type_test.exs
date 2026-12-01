@@ -52,13 +52,13 @@ defmodule Localize.Ecto.Type.TimeZoneTest do
     end
 
     test "casts and canonicalizes through a changeset" do
-      changeset = Ecto.Changeset.cast(%Event{}, %{time_zone: "Australia/NSW"}, [:time_zone])
+      changeset = Ecto.Changeset.cast(struct!(Event), %{time_zone: "Australia/NSW"}, [:time_zone])
       assert changeset.valid?
       assert Ecto.Changeset.get_change(changeset, :time_zone) == "Australia/Sydney"
     end
 
     test "an unknown zone is a changeset error" do
-      changeset = Ecto.Changeset.cast(%Event{}, %{time_zone: "Nowhere/Void"}, [:time_zone])
+      changeset = Ecto.Changeset.cast(struct!(Event), %{time_zone: "Nowhere/Void"}, [:time_zone])
       refute changeset.valid?
       assert {"is not a known IANA time zone", _} = changeset.errors[:time_zone]
     end

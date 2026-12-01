@@ -3,7 +3,7 @@ defmodule Localize.Ecto.SQLite3 do
   Locale-aware query expressions for Ecto on SQLite.
 
   The macros mirror `Localize.Ecto.Postgres` and resolve collation names
-  through the same `Localize.Ecto.Collation.resolve!/1`, so a locale
+  through the same `Localize.Ecto.Collation.resolve_or_root/1`, so a locale
   produces the same collation name — `"de-x-icu"`, `"sv-x-icu"`,
   `"de-u-co-phonebk-x-icu"` — on both databases and a query ported
   between them sorts identically.
@@ -95,7 +95,7 @@ defmodule Localize.Ecto.SQLite3 do
 
   """
   defmacro collate(expression) do
-    Builder.collate(expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.collate(expression, quote(do: Localize.Ecto.Collation.resolve_or_root()))
   end
 
   @doc """
@@ -110,7 +110,9 @@ defmodule Localize.Ecto.SQLite3 do
   * `locale_or_options` is a `t:Localize.LanguageTag.t/0`, any locale
     identifier accepted by `Localize.validate_locale/1`, or a keyword
     list of options. A pinned expression (`^locale`) is also accepted,
-    so runtime locale values read naturally in query syntax.
+    so runtime locale values read naturally in query syntax. A locale
+    that is not valid resolves to the root collation `und-x-icu` rather
+    than raising, since a query is built on the request path.
 
   ### Options
 
@@ -119,7 +121,7 @@ defmodule Localize.Ecto.SQLite3 do
     mainly useful for names produced elsewhere.
 
   * Any other options are passed to
-    `Localize.Ecto.Collation.collation_for!/2`.
+    `Localize.Ecto.Collation.collation_for/2`.
 
   ### Returns
 
@@ -144,7 +146,7 @@ defmodule Localize.Ecto.SQLite3 do
 
     Builder.collate(
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 
@@ -170,7 +172,7 @@ defmodule Localize.Ecto.SQLite3 do
 
   """
   defmacro lower(expression) do
-    Builder.sqlite_case(:lower, expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.sqlite_case(:lower, expression, quote(do: Localize.Ecto.Collation.resolve_or_root()))
   end
 
   @doc """
@@ -182,7 +184,7 @@ defmodule Localize.Ecto.SQLite3 do
 
   * `expression` is an Ecto query expression that evaluates to a string.
 
-  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted.
+  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted. A locale that is not valid resolves to the root collation `und-x-icu` rather than raising.
 
   ### Returns
 
@@ -202,7 +204,7 @@ defmodule Localize.Ecto.SQLite3 do
     Builder.sqlite_case(
       :lower,
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 
@@ -228,7 +230,7 @@ defmodule Localize.Ecto.SQLite3 do
 
   """
   defmacro upper(expression) do
-    Builder.sqlite_case(:upper, expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.sqlite_case(:upper, expression, quote(do: Localize.Ecto.Collation.resolve_or_root()))
   end
 
   @doc """
@@ -240,7 +242,7 @@ defmodule Localize.Ecto.SQLite3 do
 
   * `expression` is an Ecto query expression that evaluates to a string.
 
-  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted.
+  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted. A locale that is not valid resolves to the root collation `und-x-icu` rather than raising.
 
   ### Returns
 
@@ -260,7 +262,7 @@ defmodule Localize.Ecto.SQLite3 do
     Builder.sqlite_case(
       :upper,
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 
@@ -286,7 +288,7 @@ defmodule Localize.Ecto.SQLite3 do
 
   """
   defmacro initcap(expression) do
-    Builder.sqlite_case(:title, expression, quote(do: Localize.Ecto.Collation.resolve!()))
+    Builder.sqlite_case(:title, expression, quote(do: Localize.Ecto.Collation.resolve_or_root()))
   end
 
   @doc """
@@ -298,7 +300,7 @@ defmodule Localize.Ecto.SQLite3 do
 
   * `expression` is an Ecto query expression that evaluates to a string.
 
-  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted.
+  * `locale_or_options` is a locale or keyword list as accepted by `collate/2`. A pinned expression (`^locale`) is also accepted. A locale that is not valid resolves to the root collation `und-x-icu` rather than raising.
 
   ### Returns
 
@@ -318,7 +320,7 @@ defmodule Localize.Ecto.SQLite3 do
     Builder.sqlite_case(
       :title,
       expression,
-      quote(do: Localize.Ecto.Collation.resolve!(unquote(locale_or_options)))
+      quote(do: Localize.Ecto.Collation.resolve_or_root(unquote(locale_or_options)))
     )
   end
 end

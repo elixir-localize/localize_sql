@@ -34,4 +34,30 @@ defmodule Localize.Ecto.TextSearchTest do
       assert_raise Localize.InvalidLocaleError, fn -> TextSearch.config_for!("zzzz") end
     end
   end
+
+  describe "resolve_or_simple/1" do
+    test "resolves a valid locale as config_for!/2 does" do
+      for locale <- ["de-AT", "pt-BR", "ja", :fr, "und"] do
+        assert TextSearch.resolve_or_simple(locale) == TextSearch.config_for!(locale)
+      end
+    end
+
+    test "resolves a locale that is not valid to simple" do
+      for locale <- [nil, "", :"", "xx-INVALID!", %{"locale" => "en"}, 42, ["en"]] do
+        assert TextSearch.resolve_or_simple(locale) == "simple", inspect(locale)
+      end
+    end
+
+    test "uses a configuration name given directly, and refuses one that is not a string" do
+      assert TextSearch.resolve_or_simple(config: "english_unaccent") == "english_unaccent"
+      assert TextSearch.resolve_or_simple(config: 42) == "simple"
+      assert TextSearch.resolve_or_simple(config: "") == "simple"
+    end
+
+    test "resolves the current locale for empty options or a nil configuration" do
+      assert TextSearch.resolve_or_simple([]) == "english"
+      assert TextSearch.resolve_or_simple(config: nil) == "english"
+      assert TextSearch.resolve_or_simple(available: ["simple"]) == "simple"
+    end
+  end
 end

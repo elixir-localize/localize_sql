@@ -131,7 +131,12 @@ defmodule Localize.Ecto.Migration.Generator do
       "#{year}#{pad(month)}#{pad(day)}#{pad(hour)}#{pad(minute)}#{pad(second)}"
     end
 
-    defp pad(number) when number < 10, do: "0#{number}"
-    defp pad(number), do: to_string(number)
+    defp pad(number) when number < 10 do
+      "0#{number}"
+    end
+
+    defp pad(number) do
+      to_string(number)
+    end
   end
 end

@@ -84,8 +84,13 @@ if Code.ensure_loaded?(Postgrex.Interval) do
     # value with no microseconds takes precision 0 and one with
     # microseconds takes the full 6 digits; the microsecond value itself
     # always round-trips.
-    defp microsecond(0), do: {0, 0}
-    defp microsecond(microsecs), do: {microsecs, 6}
+    defp microsecond(0) do
+      {0, 0}
+    end
+
+    defp microsecond(microsecs) do
+      {microsecs, 6}
+    end
 
     @impl Ecto.Type
     def dump(nil) do
@@ -96,14 +101,14 @@ if Code.ensure_loaded?(Postgrex.Interval) do
       {microsecs, _precision} = duration.microsecond
 
       {:ok,
-       %Postgrex.Interval{
+       struct!(Postgrex.Interval,
          months: duration.year * @months_per_year + duration.month,
          days: duration.day + duration.week * @days_per_week,
          secs:
            duration.hour * @seconds_per_hour + duration.minute * @seconds_per_minute +
              duration.second,
          microsecs: microsecs
-       }}
+       )}
     end
 
     def dump(_duration) do

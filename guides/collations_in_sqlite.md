@@ -106,7 +106,7 @@ In practice this means two things. Indexes built with an ICU collation should be
 
 ## What does not port
 
-Three things in `Localize.Ecto.Postgres` have no SQLite counterpart:
+Four parts of the PostgreSQL support have no SQLite counterpart:
 
 * [Localize.Ecto.Migration.create_collation/2](https://hexdocs.pm/localize_sql/Localize.Ecto.Migration.html#create_collation/2) — there is nothing to create, as described above. [Localize.Ecto.Migration.collated/2](https://hexdocs.pm/localize_sql/Localize.Ecto.Migration.html#collated/2) does work on both and is what you use for indexes.
 

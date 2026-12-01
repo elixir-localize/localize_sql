@@ -15,6 +15,13 @@ defmodule Localize.Ecto.SQLite3Test do
     IO.iodata_to_binary(Ecto.Adapters.SQLite3.Connection.all(query))
   end
 
+  defp cast_params(query) do
+    {_query, cast_params, _dump_params} =
+      Ecto.Adapter.Queryable.plan_query(:all, Ecto.Adapters.SQLite3, query)
+
+    cast_params
+  end
+
   describe "collate/1,2" do
     test "emits a COLLATE clause with the quoted collation name" do
       query = from p in "products", order_by: collate(p.name, "sv"), select: p.name
@@ -59,7 +66,8 @@ defmodule Localize.Ecto.SQLite3Test do
     test "emits the same collation name as the PostgreSQL macros" do
       for locale <- ["de", "de-AT", "sv", "zh-TW", "und", "de-u-co-phonebk"] do
         sqlite =
-          from(p in "products", order_by: collate(p.name, ^locale), select: p.name) |> to_sql()
+          from(p in "products", order_by: collate(p.name, ^locale), select: p.name)
+          |> to_sql()
 
         postgres =
           from(p in "products",
@@ -113,6 +121,25 @@ defmodule Localize.Ecto.SQLite3Test do
       query = from p in "products", select: lower(p.name)
 
       assert to_sql(query) =~ ~s[SELECT lower(p0."name", ?)]
+    end
+  end
+
+  describe "a locale that is not valid" do
+    # A query is built on the request path, often from a locale the
+    # request supplied, so the macros fall back rather than raise.
+    test "resolves to the root collation" do
+      for locale <- [nil, "", :"", "xx-INVALID!", %{"locale" => "en"}] do
+        collated = from p in "products", order_by: collate(p.name, ^locale), select: p.name
+        lowered = from p in "products", select: lower(p.name, ^locale)
+        uppered = from p in "products", select: upper(p.name, ^locale)
+        capitalized = from p in "products", select: initcap(p.name, ^locale)
+
+        assert to_sql(collated) =~ ~s[COLLATE "und-x-icu"], inspect(locale)
+
+        for query <- [lowered, uppered, capitalized] do
+          assert cast_params(query) == ["und-x-icu"], inspect(locale)
+        end
+      end
     end
   end
 end

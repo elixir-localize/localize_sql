@@ -90,7 +90,9 @@ if Code.ensure_loaded?(Ecto.Type) do
       :error
     end
 
-    def embed_as(_), do: :self
+    def embed_as(_) do
+      :self
+    end
 
     def equal?(%Localize.Unit{} = term1, %Localize.Unit{} = term2) do
       case Localize.Unit.compare(term1, term2) do
@@ -99,6 +101,8 @@ if Code.ensure_loaded?(Ecto.Type) do
       end
     end
 
-    def equal?(term1, term2), do: term1 == term2
+    def equal?(term1, term2) do
+      term1 == term2
+    end
   end
 end

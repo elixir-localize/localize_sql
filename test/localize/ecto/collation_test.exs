@@ -3,6 +3,10 @@ defmodule Localize.Ecto.CollationTest do
 
   alias Localize.Ecto.Collation
 
+  # Values a request can supply where a locale is expected. None is a
+  # valid locale, and none may raise when a query is built.
+  @invalid_locales [nil, "", :"", "xx-INVALID!", %{"locale" => "en"}, 42, ["en"]]
+
   doctest Localize.Ecto.Collation
 
   describe "collation_for/2" do
@@ -113,6 +117,45 @@ defmodule Localize.Ecto.CollationTest do
       assert_raise Localize.InvalidLocaleError, fn ->
         Collation.collation_for!("zzzz")
       end
+    end
+  end
+
+  describe "resolve_or_root/1" do
+    test "resolves a valid locale as collation_for!/2 does" do
+      for locale <- ["sv", "de-DE", "zh-TW", "en-u-kn-true", :"en-GB", "und"] do
+        assert Collation.resolve_or_root(locale) == Collation.collation_for!(locale)
+      end
+    end
+
+    test "resolves a locale that is not valid to the root collation" do
+      for locale <- @invalid_locales do
+        assert Collation.resolve_or_root(locale) == "und-x-icu", inspect(locale)
+      end
+    end
+
+    test "uses a collation name given directly" do
+      assert Collation.resolve_or_root(collation: "german_phonebook") == "german_phonebook"
+    end
+
+    test "resolves a collation name that is not a non-empty string to the root collation" do
+      for collation <- ["", 42, :de, %{}] do
+        assert Collation.resolve_or_root(collation: collation) == "und-x-icu", inspect(collation)
+      end
+    end
+
+    test "resolves the current locale for empty options or a nil collation" do
+      assert Collation.resolve_or_root([]) == "en-x-icu"
+      assert Collation.resolve_or_root(collation: nil) == "en-x-icu"
+    end
+
+    test "passes other options to collation_for/2" do
+      assert Collation.resolve_or_root(available: ["de", "und"]) == "und-x-icu"
+      assert Collation.resolve_or_root(available: "not a list") == "und-x-icu"
+      assert Collation.resolve_or_root([{:available, ["en", "und"]}, "junk"]) == "en-x-icu"
+    end
+
+    test "resolve!/1 still raises for a locale that is not valid" do
+      assert_raise Localize.InvalidLocaleError, fn -> Collation.resolve!("xx-INVALID!") end
     end
   end
 

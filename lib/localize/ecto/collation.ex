@@ -32,6 +32,30 @@ defmodule Localize.Ecto.Collation do
   ICU can open.
 
   The primary public API is `collation_for/2` and `collation_for!/2`.
+  The query macros resolve through `resolve_or_root/1`, which never
+  raises: a query is built on the request path, so a locale that is
+  not valid resolves to the root collation `und-x-icu`.
+
+  ### Caching
+
+  Matching a locale against several hundred collation locales takes a
+  few milliseconds, which is significant when a query is built, so two
+  things are kept in `:persistent_term`. Neither is a process, and
+  neither grows with the locales callers ask for:
+
+  * The collation list prepared for matching, once for the bundled list
+    and once each time a `Localize.Ecto.Collation.Inventory` loads a
+    repo.
+
+  * The collation a requested locale resolves to, before its `-u-`
+    keywords are attached, kept only when the locale's likely subtags
+    are those of a locale in the collation list. A collation locale is
+    reached by at most a few requested forms (`zh-TW` and
+    `zh-Hant-TW`), so the cache is bounded by the size of the list. Any
+    other locale is matched each time it is resolved.
+
+  Setting `config :localize_sql, :cache_collation_resolutions, false`
+  turns off the second cache.
 
   """
 
@@ -59,6 +83,11 @@ defmodule Localize.Ecto.Collation do
   # explicitly, because without a distance best_match/3 falls back to
   # the first locale listed (af).
   @match_distance 49
+
+  # The ICU root collation, the resolution of a locale with no collation
+  # of its own language and script, and of a locale that is not valid
+  # when the query macros resolve it.
+  @root_collation "und-x-icu"
 
   @doc """
   Returns the PostgreSQL ICU collation name for the given locale.
@@ -201,6 +230,68 @@ defmodule Localize.Ecto.Collation do
   end
 
   @doc """
+  Resolves the argument of the query macros to a collation name,
+  falling back to the root collation rather than raising.
+
+  This is what `Localize.Ecto.collate/1,2` and the case-mapping macros
+  call when a query is built. A query is built on the request path,
+  often from a locale the request supplied, so a locale that is not
+  valid resolves to the root collation `und-x-icu`, as does a
+  `:collation` option that is not a non-empty string.
+
+  ### Arguments
+
+  * `locale_or_options` is a locale accepted by `collation_for/2`, or
+    a keyword list. The default is `Localize.get_locale/0`.
+
+  ### Options
+
+  * `:collation` is a collation name used verbatim, bypassing locale
+    resolution.
+
+  * Any other options are passed to `collation_for/2`.
+
+  ### Returns
+
+  * A collation name string, `"und-x-icu"` when the locale is not
+    valid.
+
+  ### Examples
+
+      iex> Localize.Ecto.Collation.resolve_or_root("sv")
+      "sv-x-icu"
+
+      iex> Localize.Ecto.Collation.resolve_or_root("xx-INVALID!")
+      "und-x-icu"
+
+      iex> Localize.Ecto.Collation.resolve_or_root(collation: "german_phonebook")
+      "german_phonebook"
+
+  """
+  @doc since: "2.1.0"
+  @spec resolve_or_root(Localize.locale() | String.t() | Keyword.t()) :: String.t()
+  def resolve_or_root(locale_or_options \\ Localize.get_locale())
+
+  def resolve_or_root([]) do
+    collation_or_root(Localize.get_locale(), [])
+  end
+
+  # A list whose first element is a keyword pair is options; anything
+  # else, however malformed, is treated as a locale and refused by
+  # validation. List.keytake/3 skips elements that are not tuples.
+  def resolve_or_root([{key, _value} | _rest] = options) when is_atom(key) do
+    case List.keytake(options, :collation, 0) do
+      {{:collation, nil}, options} -> collation_or_root(Localize.get_locale(), options)
+      {{:collation, collation}, _options} -> named_collation_or_root(collation)
+      nil -> collation_or_root(Localize.get_locale(), options)
+    end
+  end
+
+  def resolve_or_root(locale) do
+    collation_or_root(locale, [])
+  end
+
+  @doc """
   Returns the list of locales for which a PostgreSQL ICU collation is
   known to exist.
 
@@ -233,30 +324,111 @@ defmodule Localize.Ecto.Collation do
     Inventory.lookup(repo) || {:bundled, @known_collations}
   end
 
-  # Matching against the full collation locale list takes a few
-  # milliseconds, which is significant on the query-build path, so
-  # resolutions against an inventory or the bundled list are cached. The
-  # set of distinct locales an application resolves is bounded, and
-  # entries are written once, which suits :persistent_term. The key is
-  # what decides the collation: the subtags as requested (a requested
-  # "und" is the root, though its fields name English) and the
-  # collation keywords.
-  defp cached_collation(%LanguageTag{} = language_tag, {generation, available}) do
-    with {:ok, subtags} <- LanguageTag.requested_subtags(language_tag) do
-      key = {__MODULE__, generation, subtags, collation_keywords(language_tag)}
-      {:ok, cached_collation(key, language_tag, available)}
+  defp collation_or_root(locale, options) do
+    case collation_for(locale, options) do
+      {:ok, collation} -> collation
+      {:error, _exception} -> @root_collation
     end
   end
 
-  defp cached_collation(key, language_tag, available) do
-    case :persistent_term.get(key, nil) do
-      nil ->
-        collation = match_collation(language_tag, available)
-        :persistent_term.put(key, collation)
-        collation
+  defp named_collation_or_root(collation) when is_binary(collation) and collation != "" do
+    collation
+  end
 
-      collation ->
-        collation
+  defp named_collation_or_root(_collation) do
+    @root_collation
+  end
+
+  # Resolutions against an inventory or the bundled list. The list is
+  # prepared for matching once per generation, and a resolution is
+  # cached only for a locale whose likely subtags are those of a
+  # collation locale, keyed by its subtags as requested (a requested
+  # "und" is the root, though its fields name English), so the cache is
+  # bounded by the list rather than by the locales callers ask for. The
+  # collation keywords are attached afterwards and are not part of the
+  # key.
+  defp cached_collation(%LanguageTag{} = language_tag, {generation, available}) do
+    with {:ok, subtags} <- LanguageTag.requested_subtags(language_tag) do
+      prepared = prepared_collations(generation, available)
+      base = cached_base(language_tag, subtags, generation, prepared)
+      {:ok, collation_name(base, collation_keywords(language_tag))}
+    end
+  end
+
+  defp cached_base(language_tag, subtags, generation, prepared) do
+    if cacheable?(language_tag, subtags, prepared) do
+      key = {__MODULE__, generation, subtags}
+      cached = :persistent_term.get(key, nil)
+
+      if is_nil(cached) do
+        base = prepared_base(language_tag, prepared)
+        :persistent_term.put(key, base)
+        base
+      else
+        cached
+      end
+    else
+      prepared_base(language_tag, prepared)
+    end
+  end
+
+  # A locale with variants is never cached: no collation locale has one.
+  defp cacheable?(%LanguageTag{} = language_tag, {_language, _script, _territory, []}, prepared) do
+    likely_subtags = {language_tag.language, language_tag.script, language_tag.territory}
+    cache_resolutions?() and MapSet.member?(prepared.cacheable, likely_subtags)
+  end
+
+  defp cacheable?(_language_tag, _subtags, _prepared) do
+    false
+  end
+
+  defp cache_resolutions? do
+    Application.get_env(:localize_sql, :cache_collation_resolutions, true) != false
+  end
+
+  defp prepared_collations(generation, available) do
+    key = {__MODULE__, :prepared, generation}
+    cached = :persistent_term.get(key, nil)
+
+    if is_nil(cached) do
+      prepared = prepare_collations(available)
+      :persistent_term.put(key, prepared)
+      prepared
+    else
+      cached
+    end
+  end
+
+  # Each collation locale as a language tag, which best_match/3 compares
+  # without parsing it again, with the name it stands for and the likely
+  # subtags a cacheable request must have. A locale that is not a valid
+  # tag is matched as given.
+  defp prepare_collations(available) do
+    pairs = Enum.map(available, &prepare_collation/1)
+
+    cacheable =
+      for {%LanguageTag{} = language_tag, _locale} <- pairs, into: MapSet.new() do
+        {language_tag.language, language_tag.script, language_tag.territory}
+      end
+
+    %{
+      supported: Enum.map(pairs, fn {supported, _locale} -> supported end),
+      names: Map.new(pairs),
+      cacheable: cacheable
+    }
+  end
+
+  defp prepare_collation(locale) do
+    case LanguageTag.new(locale) do
+      {:ok, language_tag} -> {language_tag, locale}
+      {:error, _exception} -> {locale, locale}
+    end
+  end
+
+  defp prepared_base(language_tag, prepared) do
+    case LanguageTag.best_match(language_tag, prepared.supported, @match_distance) do
+      {:ok, matched, _distance} -> Map.get(prepared.names, matched, "und")
+      {:error, _exception} -> "und"
     end
   end
 
@@ -267,18 +439,27 @@ defmodule Localize.Ecto.Collation do
   defp match_collation(%LanguageTag{} = language_tag, available) do
     base =
       case LanguageTag.best_match(language_tag, available, @match_distance) do
-        {:ok, locale, _distance} -> locale
-        {:error, _} -> "und"
+        {:ok, locale, _distance} when is_binary(locale) -> locale
+        {:ok, _locale, _distance} -> "und"
+        {:error, _exception} -> "und"
       end
 
-    case collation_keywords(language_tag) do
-      [] ->
-        base <> "-x-icu"
+    collation_name(base, collation_keywords(language_tag))
+  end
 
-      keywords ->
-        pairs = Enum.map_join(keywords, "-", fn {key, value} -> "#{key}-#{value}" end)
-        base <> "-u-" <> pairs <> "-x-icu"
-    end
+  # The PostgreSQL collation name, built as text: the collation locale
+  # as PostgreSQL spells it in pg_collation, the collation keywords and
+  # the -x-icu suffix. It is a PostgreSQL identifier, not a Localize
+  # locale, and existing databases depend on its exact spelling (the
+  # collations and indexes created under it), so the user kept it as
+  # text on 2026-12-02 as a rule 13 exception for this site.
+  defp collation_name(base, []) do
+    base <> "-x-icu"
+  end
+
+  defp collation_name(base, keywords) do
+    pairs = Enum.map_join(keywords, "-", fn {key, value} -> "#{key}-#{value}" end)
+    base <> "-u-" <> pairs <> "-x-icu"
   end
 
   # The collation-affecting -u- keywords of the locale in their

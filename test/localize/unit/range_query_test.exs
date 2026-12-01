@@ -47,7 +47,7 @@ defmodule Localize.Unit.Ecto.RangeQueryTest do
           {"20", "celsius"}
         ] do
       {:ok, unit} = Localize.Unit.new(Decimal.new(value), name)
-      TestRepo.insert!(%Measurement{measure: unit})
+      TestRepo.insert!(struct!(Measurement, measure: unit))
     end
 
     execute!(
@@ -56,7 +56,7 @@ defmodule Localize.Unit.Ecto.RangeQueryTest do
 
     for {value, name} <- [{"5", "kilometer"}, {"20", "kilometer"}] do
       {:ok, unit} = Localize.Unit.new(Decimal.new(value), name, usage: "road")
-      TestRepo.insert!(%Trip{distance: unit})
+      TestRepo.insert!(struct!(Trip, distance: unit))
     end
 
     execute!("VACUUM ANALYZE unit_range_rows")

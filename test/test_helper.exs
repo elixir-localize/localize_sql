@@ -56,9 +56,18 @@ if sqlite_icu? do
     log: false
   )
 
-  for suffix <- ["", "-wal", "-shm"], do: File.rm(sqlite_database <> suffix)
+  for suffix <- ["", "-wal", "-shm"] do
+    File.rm(sqlite_database <> suffix)
+  end
 
   {:ok, _} = Localize.Ecto.SQLiteTestRepo.start_link()
 end
 
-ExUnit.start(exclude: if(sqlite_icu?, do: [], else: [:sqlite_icu]))
+excluded_tags =
+  if sqlite_icu? do
+    []
+  else
+    [:sqlite_icu]
+  end
+
+ExUnit.start(exclude: excluded_tags)

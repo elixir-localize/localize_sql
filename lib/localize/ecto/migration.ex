@@ -188,14 +188,21 @@ if Code.ensure_loaded?(Ecto.Migration) do
     def create_collation_sql(locale, options \\ []) do
       {name, icu_locale, language_tag} = name_and_icu_locale(locale, options)
 
-      if_not_exists = if options[:if_not_exists], do: "IF NOT EXISTS ", else: ""
+      if_not_exists =
+        if options[:if_not_exists] do
+          "IF NOT EXISTS "
+        else
+          ""
+        end
+
+      deterministic? =
+        Keyword.get_lazy(options, :deterministic, fn -> default_deterministic(language_tag) end)
 
       deterministic =
-        case Keyword.get_lazy(options, :deterministic, fn ->
-               default_deterministic(language_tag)
-             end) do
-          true -> ""
-          false -> ", deterministic = false"
+        if deterministic? do
+          ""
+        else
+          ", deterministic = false"
         end
 
       "CREATE COLLATION #{if_not_exists}#{quote_name(name, options[:schema])} " <>
@@ -229,7 +236,12 @@ if Code.ensure_loaded?(Ecto.Migration) do
     def drop_collation_sql(locale, options \\ []) do
       {name, _icu_locale, _language_tag} = name_and_icu_locale(locale, options)
 
-      if_exists = if options[:if_exists], do: "IF EXISTS ", else: ""
+      if_exists =
+        if options[:if_exists] do
+          "IF EXISTS "
+        else
+          ""
+        end
 
       "DROP COLLATION #{if_exists}#{quote_name(name, options[:schema])}"
     end
@@ -404,7 +416,12 @@ if Code.ensure_loaded?(Ecto.Migration) do
       true
     end
 
-    defp quote_name(name, nil), do: ~s("#{name}")
-    defp quote_name(name, schema), do: ~s("#{schema}"."#{name}")
+    defp quote_name(name, nil) do
+      ~s("#{name}")
+    end
+
+    defp quote_name(name, schema) do
+      ~s("#{schema}"."#{name}")
+    end
   end
 end

@@ -65,7 +65,7 @@ if Code.ensure_loaded?(Postgrex.Interval) do
 
     def load(%Postgrex.Interval{months: months, days: days, secs: secs, microsecs: microsecs}) do
       {:ok,
-       %Duration{
+       struct!(Duration,
          year: div(months, @months_per_year),
          month: rem(months, @months_per_year),
          day: days,
@@ -73,7 +73,7 @@ if Code.ensure_loaded?(Postgrex.Interval) do
          minute: div(rem(secs, @seconds_per_hour), @seconds_per_minute),
          second: rem(secs, @seconds_per_minute),
          microsecond: microsecond(microsecs)
-       }}
+       )}
     end
 
     def load(_value) do
@@ -84,8 +84,13 @@ if Code.ensure_loaded?(Postgrex.Interval) do
     # value with no microseconds takes precision 0 and one with
     # microseconds takes the full 6 digits; the microsecond value itself
     # always round-trips.
-    defp microsecond(0), do: {0, 0}
-    defp microsecond(microsecs), do: {microsecs, 6}
+    defp microsecond(0) do
+      {0, 0}
+    end
+
+    defp microsecond(microsecs) do
+      {microsecs, 6}
+    end
 
     @impl Ecto.Type
     def dump(nil) do
@@ -96,14 +101,14 @@ if Code.ensure_loaded?(Postgrex.Interval) do
       {microsecs, _precision} = duration.microsecond
 
       {:ok,
-       %Postgrex.Interval{
+       struct!(Postgrex.Interval,
          months: duration.year * @months_per_year + duration.month,
          days: duration.day,
          secs:
            duration.hour * @seconds_per_hour + duration.minute * @seconds_per_minute +
              duration.second,
          microsecs: microsecs
-       }}
+       )}
     end
 
     def dump(_duration) do
@@ -133,10 +138,10 @@ if Code.ensure_loaded?(Postgrex.Interval) do
 
     ### Examples
 
-        iex> Localize.Duration.Ecto.Type.equal?(%Localize.Duration{minute: 90}, %Localize.Duration{hour: 1, minute: 30})
+        iex> Localize.Duration.Ecto.Type.equal?(struct!(Localize.Duration, minute: 90), struct!(Localize.Duration, hour: 1, minute: 30))
         true
 
-        iex> Localize.Duration.Ecto.Type.equal?(%Localize.Duration{minute: 90}, %Localize.Duration{minute: 91})
+        iex> Localize.Duration.Ecto.Type.equal?(struct!(Localize.Duration, minute: 90), struct!(Localize.Duration, minute: 91))
         false
 
     """

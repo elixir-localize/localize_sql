@@ -57,7 +57,7 @@ defmodule LocalizeSql.MixProject do
   def package do
     [
       maintainers: ["Kip Cole"],
-      licenses: ["Apache-2.0"],
+      licenses: ["Apache-2.0", "blessing"],
       links: %{
         "GitHub" => @source_url,
         "Readme" => "#{@source_url}/blob/v#{@version}/README.md",

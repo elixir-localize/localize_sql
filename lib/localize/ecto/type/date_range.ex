@@ -103,12 +103,12 @@ if Code.ensure_loaded?(Postgrex.Range) do
     def dump(%Date.Range{step: 1} = range) do
       if ascending?(range) do
         {:ok,
-         %Postgrex.Range{
+         struct!(Postgrex.Range,
            lower: range.first,
            upper: range.last,
            lower_inclusive: true,
            upper_inclusive: true
-         }}
+         )}
       else
         :error
       end

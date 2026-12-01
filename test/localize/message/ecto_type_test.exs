@@ -95,7 +95,9 @@ defmodule Localize.Message.Ecto.TypeTest do
       interpolated =
         Ecto.Changeset.traverse_errors(changeset, fn {message, options} ->
           Regex.replace(~r/%\{(\w+)\}/, message, fn _whole, key ->
-            options |> Keyword.get(String.to_existing_atom(key), key) |> to_string()
+            options
+            |> Keyword.get(String.to_existing_atom(key), key)
+            |> to_string()
           end)
         end)
 

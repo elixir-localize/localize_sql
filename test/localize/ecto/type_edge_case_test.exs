@@ -65,8 +65,9 @@ defmodule Localize.Ecto.TypeEdgeCaseTest do
     test "currency accepts atom, string and struct" do
       assert Currency.cast(:USD) == {:ok, :USD}
       assert Currency.cast("usd") == {:ok, :USD}
-      assert Currency.cast(%Localize.Currency{code: :EUR}) == {:ok, :EUR}
-      assert Currency.dump(%Localize.Currency{code: :EUR}) == {:ok, "EUR"}
+      {:ok, euro} = Localize.Currency.currency_for_code(:EUR)
+      assert Currency.cast(euro) == {:ok, :EUR}
+      assert Currency.dump(euro) == {:ok, "EUR"}
     end
 
     test "territory accepts atom and string" do
@@ -104,7 +105,7 @@ defmodule Localize.Ecto.TypeEdgeCaseTest do
 
   describe "durations" do
     test "an empty duration round trips" do
-      {:ok, dumped} = LocalizeDuration.dump(%Localize.Duration{})
+      {:ok, dumped} = LocalizeDuration.dump(struct!(Localize.Duration))
       assert {:ok, %Localize.Duration{}} = LocalizeDuration.load(dumped)
     end
 
@@ -140,12 +141,14 @@ defmodule Localize.Ecto.TypeEdgeCaseTest do
     end
 
     test "an unbounded date range has no Elixir equivalent" do
-      assert DateRange.load(%Postgrex.Range{
-               lower: nil,
-               upper: ~D[2024-12-31],
-               lower_inclusive: false,
-               upper_inclusive: true
-             }) == :error
+      assert DateRange.load(
+               struct!(Postgrex.Range,
+                 lower: nil,
+                 upper: ~D[2024-12-31],
+                 lower_inclusive: false,
+                 upper_inclusive: true
+               )
+             ) == :error
     end
 
     test "a descending date range is refused on dump" do

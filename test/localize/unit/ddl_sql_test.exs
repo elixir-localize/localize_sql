@@ -98,11 +98,15 @@ defmodule Localize.Unit.DDLSQLTest do
   end
 
   defp execute!(sql) do
-    sql |> String.split("\n\n\n") |> Enum.each(&TestRepo.query!/1)
+    sql
+    |> String.split("\n\n\n")
+    |> Enum.each(&TestRepo.query!/1)
   end
 
   defp quietly(sql) do
-    sql |> String.split("\n\n\n") |> Enum.each(&TestRepo.query(&1))
+    sql
+    |> String.split("\n\n\n")
+    |> Enum.each(&TestRepo.query(&1))
   end
 
   defp one(sql) do

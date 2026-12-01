@@ -25,22 +25,24 @@ defmodule Localize.Ecto.Type.DurationTypeTest do
     end
 
     test "dumps calendar units into interval components" do
-      duration = %Localize.Duration{year: 1, month: 2, day: 3, hour: 4, minute: 5, second: 6}
+      duration =
+        struct!(Localize.Duration, year: 1, month: 2, day: 3, hour: 4, minute: 5, second: 6)
 
       assert {:ok, %Postgrex.Interval{months: 14, days: 3, secs: 14_706, microsecs: 0}} =
                LocalizeDuration.dump(duration)
     end
 
     test "round trips through PostgreSQL" do
-      duration = %Localize.Duration{
-        year: 1,
-        month: 2,
-        day: 3,
-        hour: 4,
-        minute: 5,
-        second: 6,
-        microsecond: {7, 6}
-      }
+      duration =
+        struct!(Localize.Duration,
+          year: 1,
+          month: 2,
+          day: 3,
+          hour: 4,
+          minute: 5,
+          second: 6,
+          microsecond: {7, 6}
+        )
 
       {:ok, dumped} = LocalizeDuration.dump(duration)
       TestRepo.query!("INSERT INTO duration_rows (span) VALUES ($1)", [dumped])
@@ -52,14 +54,14 @@ defmodule Localize.Ecto.Type.DurationTypeTest do
     test "normalizes interchangeable units on load" do
       # Ninety minutes has no distinct interval representation; it is the
       # same interval as one hour and thirty minutes.
-      {:ok, dumped} = LocalizeDuration.dump(%Localize.Duration{minute: 90})
+      {:ok, dumped} = LocalizeDuration.dump(struct!(Localize.Duration, minute: 90))
 
       assert {:ok, %Localize.Duration{hour: 1, minute: 30, second: 0}} =
                LocalizeDuration.load(dumped)
     end
 
     test "casts nil and a struct, refuses others" do
-      duration = %Localize.Duration{hour: 1}
+      duration = struct!(Localize.Duration, hour: 1)
       assert LocalizeDuration.cast(duration) == {:ok, duration}
       assert LocalizeDuration.cast(nil) == {:ok, nil}
       assert LocalizeDuration.cast(3600) == :error
@@ -103,10 +105,13 @@ defmodule Localize.Ecto.Type.DurationTypeTest do
 
   describe "equal?/2" do
     test "is true for two durations that store one interval" do
-      assert LocalizeDuration.equal?(%Localize.Duration{month: 13}, %Localize.Duration{
-               year: 1,
-               month: 1
-             })
+      assert LocalizeDuration.equal?(
+               struct!(Localize.Duration, month: 13),
+               struct!(Localize.Duration,
+                 year: 1,
+                 month: 1
+               )
+             )
 
       assert ElixirDuration.equal?(Duration.new!(minute: 90), Duration.new!(hour: 1, minute: 30))
       assert ElixirDuration.equal?(Duration.new!(day: 7), Duration.new!(week: 1))
@@ -115,7 +120,7 @@ defmodule Localize.Ecto.Type.DurationTypeTest do
 
     test "keeps a month apart from thirty days, as PostgreSQL does" do
       refute ElixirDuration.equal?(Duration.new!(month: 1), Duration.new!(day: 30))
-      refute LocalizeDuration.equal?(nil, %Localize.Duration{})
+      refute LocalizeDuration.equal?(nil, struct!(Localize.Duration))
     end
 
     test "compares two values that do not dump by ==" do
