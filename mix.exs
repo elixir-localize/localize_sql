@@ -1,7 +1,7 @@
 defmodule LocalizeSql.MixProject do
   use Mix.Project
 
-  @version "2.0.0"
+  @version "2.1.0"
   @source_url "https://github.com/elixir-localize/localize_sql"
 
   def project do
@@ -171,7 +171,7 @@ defmodule LocalizeSql.MixProject do
   defp deps do
     [
       {:ecto, "~> 3.12"},
-      {:localize, path: "../localize", override: true},
+      {:localize, "~> 1.12"},
       {:ecto_sql, "~> 3.12", optional: true},
       {:elixir_make, "~> 0.8", optional: true, runtime: false},
       {:postgrex, "~> 0.20", optional: true},

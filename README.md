@@ -133,7 +133,7 @@ Add `localize_sql` to your dependencies:
 ```elixir
 def deps do
   [
-    {:localize_sql, "~> 2.0"}
+    {:localize_sql, "~> 2.1"}
   ]
 end
 ```
@@ -214,4 +214,4 @@ If a PostgreSQL upgrade links a newer ICU library whose collation data changed â
 
 Copyright 2026 Kip Cole
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](https://github.com/elixir-localize/localize_sql/blob/v2.0.0/LICENSE.md).
+Licensed under the Apache License, Version 2.0. See [LICENSE](https://github.com/elixir-localize/localize_sql/blob/v2.1.0/LICENSE.md).
