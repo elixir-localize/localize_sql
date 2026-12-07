@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+* `mix localize.unit.gen.migration` is defined only where `ecto_sql` is a dependency, as it writes the migration through `Ecto.Migrator`. Without `ecto_sql` the package compiled with two warnings and the task raised `UndefinedFunctionError`.
+
 * The audit's `REINDEX` statements name each index with its schema: same-named indexes in two schemas were reported as one, and an index outside the search path could not be reindexed by the statement given.
 
 * `Localize.Ecto.Collation.collation_for/2` resolves a locale with no collation in its own language and script to the root collation `und-x-icu`, never another language's: on localize 1.11, `en-Shaw` resolved to `af-x-icu`.

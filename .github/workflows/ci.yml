@@ -109,6 +109,17 @@ jobs:
         if: matrix.lint
         run: mix test --cover
 
+      # `ecto_sql`, `postgrex` and `elixir_make` are optional dependencies,
+      # and this project always has them, so only this step compiles the
+      # package as an application without them does. It runs in `prod`,
+      # where the development and test dependencies that need them are
+      # not compiled.
+      - name: Compile without optional dependencies (warnings as errors)
+        if: matrix.lint
+        env:
+          MIX_ENV: prod
+        run: mix compile --no-optional-deps --warnings-as-errors
+
       - name: Check docs
         if: matrix.lint
         env:

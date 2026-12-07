@@ -1,4 +1,7 @@
-if Code.ensure_loaded?(Mix.Ecto) do
+# `Mix.Ecto` comes with `ecto`, which is always here. The migration is
+# written through `Ecto.Migrator`, which comes with the optional `ecto_sql`,
+# so the task is defined only where that is a dependency too.
+if Code.ensure_loaded?(Mix.Ecto) and Code.ensure_loaded?(Ecto.Migrator) do
   defmodule Mix.Tasks.Localize.Unit.Gen.Migration do
     @shortdoc "Generates a migration creating the cldr_unit types and aggregates"
 
