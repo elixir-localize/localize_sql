@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+* The bundled collation list drops `en-CZ`, `en-ES`, `en-FR` and nine others that ICU 76 lacks, so a query for one of them on a server linked to ICU 76 resolves to a broader collation instead of failing with `collation does not exist`.
+
 * `mix localize.unit.gen.migration` is defined only where `ecto_sql` is a dependency, as it writes the migration through `Ecto.Migrator`. Without `ecto_sql` the package compiled with two warnings and the task raised `UndefinedFunctionError`.
 
 * The audit's `REINDEX` statements name each index with its schema: same-named indexes in two schemas were reported as one, and an index outside the search path could not be reindexed by the statement given.
