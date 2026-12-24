@@ -243,7 +243,7 @@ defmodule Localize.Ecto.Audit do
       #=> {:ok,
       #     %{
       #       server: %{postgres: "18.6 (Homebrew)", unicode: "16.0", icu_unicode: "17.0"},
-      #       application: %{cldr: "49.0.0", unicode: "18.0.0"},
+      #       application: %{cldr: "49.1.0", unicode: "18.0.0"},
       #       drift?: true
       #     }}
 

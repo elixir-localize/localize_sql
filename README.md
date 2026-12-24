@@ -101,7 +101,7 @@ Audit for MyApp.Repo
   Collation versions: no drift
   Database default collation: no drift
   Server: PostgreSQL 18.6 (Homebrew), Unicode 16.0, ICU Unicode 17.0
-  Application: CLDR 49.0.0, Unicode 18.0.0
+  Application: CLDR 49.1.0, Unicode 18.0.0
   The server's ICU Unicode version differs from the application's — Elixir-side and SQL-side collation may order edge cases differently
   Collation inventory: 25 server collations the bundled list lacks, resolved to a broader collation unless the application runs Localize.Ecto.Collation.Inventory: ba, ba-RU, bua, …
   Time zones: all application zones known to the server (100 server-only zones)
